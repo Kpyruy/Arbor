@@ -199,7 +199,7 @@ describe("overview arrow navigation", () => {
     const documentMutation = sourceMethod("src/view/state/DocumentController.ts", "DocumentController", "applyMutation");
 
     expect(handler).toContain("this.handleDeleteShortcut(event)");
-    expect(wrapper).toContain("this.documentController.applyMutation(label, mutate, autofocusSelection)");
+    expect(wrapper).toContain("this.documentController.applyMutation(label, mutate, autofocusSelection, onCommitted)");
     expect(documentMutation).toContain("this.port.onMutationPrepared(autofocusSelection, before.selectedBlockId)");
     expect(mutation).toContain("this.overview.requestKeyboardFocusAfterMutation(");
     expect(mutation).toContain("this.presentationMode === \"overview\"");

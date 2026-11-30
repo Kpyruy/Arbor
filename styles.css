@@ -1879,6 +1879,8 @@
   opacity: 0.18;
 }
 
+.arbor-view .arbor-overview-card.is-drag-source { opacity: 0.18; }
+
 .arbor-card.is-editing,
 .arbor-card.is-editing:hover {
   opacity: 1;
@@ -2168,7 +2170,7 @@
 .arbor-view [data-arbor-card-drop="left"]::after { inset: 0 auto 0 0; width: 3px; }
 .arbor-view [data-arbor-card-drop="right"]::after { inset: 0 0 0 auto; width: 3px; }
 
-.arbor-view :is(.arbor-card, .arbor-overview-card).arbor-drag-preview {
+.arbor-view .arbor-drag-preview {
   position: absolute;
   top: 0;
   left: 0;
@@ -2177,17 +2179,35 @@
   z-index: 5;
   margin: 0;
   pointer-events: none;
-  opacity: 0.96;
-  filter: none;
-  box-shadow:
-    0 20px 42px rgba(0, 0, 0, 0.28),
-    0 0 0 1px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
   transform: translate3d(var(--arbor-drag-preview-x, 0px), var(--arbor-drag-preview-y, 0px), 0) scale(var(--arbor-drag-preview-scale, 1));
-  transition:
-    transform 72ms linear,
-    opacity 120ms ease,
-    box-shadow 140ms ease;
+  transition: transform 72ms linear;
   will-change: transform;
+}
+
+.arbor-view .arbor-drag-preview > :is(.arbor-card, .arbor-overview-card).arbor-drag-preview-front {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  margin: 0;
+  opacity: 1;
+  filter: none;
+  animation: none;
+  background-color: var(--background-secondary);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.28);
+}
+
+.arbor-drag-stack-layer {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 1px solid color-mix(in srgb, var(--arbor-block-color, var(--interactive-accent)) 45%, var(--background-modifier-border));
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--background-secondary) 90%, var(--arbor-block-color, var(--interactive-accent)));
+  transform: var(--arbor-stack-transform);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arbor-view .arbor-drag-preview { transition: none; }
 }
 
 .arbor-drag-preview .arbor-card-content {

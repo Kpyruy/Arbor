@@ -631,7 +631,7 @@ export class ArborView extends FileView {
       getColumn: (key) => this.branchRenderer.getColumn(key),
       usesTouchControls: () => this.usesTouchControls,
       isEditing: (id) => this.editor.getSession()?.blockId === id,
-      move: (label, mutate) => this.applyMutation(label, mutate),
+      move: (label, mutate, onCommitted) => this.applyMutation(label, mutate, false, onCommitted),
       requestRender: () => this.render()
     });
     this.branchRenderer = new BranchRenderer({
@@ -1957,7 +1957,10 @@ export class ArborView extends FileView {
     if (this.presentationMode === "overview") {
       this.preview.hide();
       await this.overview.syncTreeOverview();
-      if (isCurrent()) this.activeZoom.schedule();
+      if (isCurrent()) {
+        this.dragDropController.animatePlacement(!this.activeZoom.isEnabled());
+        this.activeZoom.schedule();
+      }
       return;
     }
 
@@ -1977,6 +1980,7 @@ export class ArborView extends FileView {
     if (!isCurrent()) return;
     this.applyPendingFocusAndScroll(preservedSceneWidth);
     this.syncHoverLinkedState();
+    this.dragDropController.animatePlacement(!this.activeZoom.isEnabled());
     this.activeZoom.schedule();
   }
 
@@ -2319,10 +2323,11 @@ export class ArborView extends FileView {
   private async applyMutation(
     label: string,
     mutate: (metadata: BranchTreeMetadata) => BranchTreeMutationResult | null,
-    autofocusSelection = false
+    autofocusSelection = false,
+    onCommitted?: () => void
   ): Promise<void> {
     await this.awaitDeferredReload();
-    await this.documentController.applyMutation(label, mutate, autofocusSelection);
+    await this.documentController.applyMutation(label, mutate, autofocusSelection, onCommitted);
   }
 
   private prepareDocumentMutation(autofocusSelection: boolean, previousSelection?: BranchBlockId | null): void {

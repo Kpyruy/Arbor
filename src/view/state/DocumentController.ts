@@ -280,7 +280,7 @@ export class DocumentController {
     await this.enqueue(lifetime, reason, async () => { await this.writeCandidate(lifetime, deepClone(this.state!)); });
   }
 
-  async applyMutation(label: string, mutate: (metadata: BranchTreeMetadata) => BranchTreeMutationResult | null, autofocusSelection = false): Promise<void> {
+  async applyMutation(label: string, mutate: (metadata: BranchTreeMetadata) => BranchTreeMutationResult | null, autofocusSelection = false, onCommitted?: () => void): Promise<void> {
     await this.afterEditor(label, async lifetime => {
       const before = this.currentHistorySnapshot(label);
       const candidate = deepClone(this.state!);
@@ -292,6 +292,7 @@ export class DocumentController {
       if (!await this.writeCandidate(lifetime, candidate)) return;
       this.history.push(label, before.metadata, before.outputState, before.selectedBlockId);
       this.port.onMutationPrepared(autofocusSelection, before.selectedBlockId);
+      onCommitted?.();
       this.port.requestRender();
     }, undefined);
   }
