@@ -87,6 +87,7 @@ beforeAll(async () => {
             "export class MarkdownView {}",
             "export class Menu {}",
             "export class Modal {}",
+            "export class FuzzySuggestModal {}",
             "export const MarkdownRenderer = {};",
             "export const Keymap = { isModEvent: () => false };",
             "export const parseLinktext = (text) => { const index = text.indexOf('#'); return { path: index < 0 ? text : text.slice(0, index), subpath: index < 0 ? '' : text.slice(index) }; };",

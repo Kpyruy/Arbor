@@ -1,19 +1,17 @@
-import { runAsyncAction } from "../runtime/asyncActions";
 import { canStartCardDrag } from "../../cardViewport";
-import { moveBlockToParentAtIndex } from "../../model/tree";
+import { getBlock, getChildren, moveBlockToParentAtIndex, setBlockCollapsed } from "../../model/tree";
 import { findRenderedCardLink } from "../navigation/CardLinkController";
 import type { BranchBlockId, BranchColumnModel, BranchTreeMetadata, BranchTreeMutationResult } from "../../types";
-import type { SelectionOptions, ViewReadPort } from "../state/viewTypes";
+import type { ViewReadPort } from "../state/viewTypes";
 import { generateBlockId } from "../../utils";
+import { canMoveCard, resolveCardDropTarget } from "./cardDropTarget";
 
 export const ARBOR_CARD_DRAG_MIME = "application/x-arbor-card-move";
+type DropTarget = NonNullable<ReturnType<typeof resolveCardDropTarget>>;
 let dragSequence = 0;
 
 export interface DragState {
   draggedBlockId: BranchBlockId;
-  targetParentId: BranchBlockId | null;
-  targetIndex: number;
-  columnKey: string;
 }
 
 export interface DragDropPort {
@@ -24,10 +22,8 @@ export interface DragDropPort {
   getColumn(key: string): BranchColumnModel | null;
   usesTouchControls(): boolean;
   isEditing(id: BranchBlockId): boolean;
-  selectBlock(id: BranchBlockId | null, options?: SelectionOptions): void;
-  move(label: string, mutate: (tree: BranchTreeMetadata) => BranchTreeMutationResult): Promise<void>;
+  move(label: string, mutate: (tree: BranchTreeMetadata) => BranchTreeMutationResult | null): Promise<void>;
   requestRender(): void;
-  onError?(error: unknown): void;
 }
 
 export class DragDropController {
@@ -39,7 +35,12 @@ export class DragDropController {
   private dragPreviewFrame: number | null = null;
   private transparentDragImageEl: HTMLCanvasElement | null = null;
   private lastCardPointerPosition: { blockId: BranchBlockId; clientX: number; clientY: number } | null = null;
+  private markedCard: HTMLElement | null = null;
+  private anchorTarget: DropTarget | null = null;
   private readonly documentDragOverHandler = (event: DragEvent) => this.handleDocumentDragOver(event);
+  private readonly cancelOnEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") this.reset();
+  };
 
   constructor(private readonly port: DragDropPort) {}
 
@@ -50,6 +51,9 @@ export class DragDropController {
   reset(): void {
     this.dragState = null;
     this.dragSession = null;
+    this.anchorTarget = null;
+    this.markDropTarget(null);
+    this.port.getDocument().removeEventListener("keydown", this.cancelOnEscape);
     this.cleanupDragPreview();
   }
 
@@ -58,24 +62,17 @@ export class DragDropController {
       return;
     }
 
-    event.preventDefault();
     this.updateDragPreviewPointer(event);
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = "move";
-    }
     const cardsEl = event.currentTarget as HTMLElement;
     const column = this.port.getColumn(cardsEl.dataset.columnKey ?? "");
     const draggedBlockId = this.readDraggedBlockId(event);
-    if (!column || !draggedBlockId || column.blocks.length > 0) {
-      return;
-    }
-
-    this.updateDragState({
-      draggedBlockId,
-      targetParentId: column.parentId,
-      targetIndex: column.indexOffset ?? 0,
-      columnKey: column.key
-    });
+    const tree = this.port.read.getState()?.metadata;
+    this.anchorTarget = null;
+    const valid = tree && column && draggedBlockId && column.blocks.length === 0
+      && canMoveCard(tree, draggedBlockId, column.parentId, getChildren(tree, column.parentId).length);
+    this.markDropTarget(valid ? cardsEl : null, "child");
+    if (valid) event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = valid ? "move" : "none";
   }
 
   handleViewportDragOver(event: DragEvent): void {
@@ -84,9 +81,6 @@ export class DragDropController {
     }
 
     this.updateDragPreviewPointer(event);
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = "move";
-    }
   }
 
   handleCardDragStart(event: DragEvent): void {
@@ -94,101 +88,120 @@ export class DragDropController {
     if ((event.target as HTMLElement | null)?.tagName === "TEXTAREA") return;
     const source = event.target as Node | null;
     const sourceElement = source?.nodeType === 1 ? source as Element : source?.parentElement;
-    if (sourceElement?.closest(".arbor-card-content img, .arbor-card-content .internal-embed")) return;
+    if (sourceElement?.closest(".arbor-card-content img, .arbor-card-content .internal-embed, .arbor-overview-card-content img, .arbor-overview-card-content .internal-embed")) return;
     if (findRenderedCardLink(event.target, card)) return;
     const blockId = card.dataset.blockId;
-    if (!canStartCardDrag(this.port.read.getSettings().dragAndDrop, this.port.isEditing(blockId ?? "") ? blockId ?? null : null, blockId)) {
+    if (!canStartCardDrag(this.port.read.getSettings().dragAndDrop && !this.port.usesTouchControls(), this.port.isEditing(blockId ?? "") ? blockId ?? null : null, blockId)) {
       event.preventDefault();
       return;
     }
 
-    const columnKey = card.dataset.columnKey ?? "";
-    const blockIndex = Number(card.dataset.blockIndex ?? "-1");
-    const column = this.port.getColumn(columnKey);
-    if (!blockId || !column || blockIndex < 0) {
-      return;
-    }
-
+    const state = this.port.read.getState();
+    if (!blockId || !event.dataTransfer || !state || !getBlock(state.metadata, blockId)) return;
     this.dragSession = `${generateBlockId()}-drag-${++dragSequence}`;
     event.dataTransfer?.setData(ARBOR_CARD_DRAG_MIME, this.dragSession);
-    event.dataTransfer?.setData("text/plain", blockId);
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setDragImage(this.getTransparentDragImage(), 0, 0);
     }
 
-    this.dragState = {
-      draggedBlockId: blockId,
-      targetParentId: column.parentId,
-      targetIndex: blockIndex + (column.indexOffset ?? 0),
-      columnKey
-    };
-    card.addClass("is-drag-source");
+    this.dragState = { draggedBlockId: blockId };
     this.startDragPreview(card, blockId, event);
+    card.addClass("is-drag-source");
+    this.port.getDocument().addEventListener("keydown", this.cancelOnEscape);
   }
 
-  handleCardDragOver(event: DragEvent): void {
+  handleCardDragOver(event: DragEvent, axis: "x" | "y" = "y", reverse = false): void {
     if (!this.port.read.getSettings().dragAndDrop || !this.isOwnDrag(event)) {
       return;
     }
 
-    event.preventDefault();
+    event.stopPropagation();
     this.updateDragPreviewPointer(event);
-    if (event.dataTransfer) {
-      event.dataTransfer.dropEffect = "move";
-    }
     const card = event.currentTarget as HTMLElement;
-    const columnKey = card.dataset.columnKey ?? "";
-    const blockIndex = Number(card.dataset.blockIndex ?? "-1");
-    const column = this.port.getColumn(columnKey);
-    const draggedBlockId = this.readDraggedBlockId(event);
-    if (!column || !draggedBlockId || blockIndex < 0) {
-      return;
-    }
-
+    const draggedBlockId = this.dragState!.draggedBlockId;
+    const state = this.port.read.getState();
     const rect = card.getBoundingClientRect();
-    const before = event.clientY < rect.top + rect.height / 2;
-    this.updateDragState({
-      draggedBlockId,
-      targetParentId: column.parentId,
-      targetIndex: (before ? blockIndex : blockIndex + 1) + (column.indexOffset ?? 0),
-      columnKey
-    });
+    const coordinate = axis === "x" ? (event.clientX - rect.left) / rect.width : (event.clientY - rect.top) / rect.height;
+    const position = reverse ? 1 - coordinate : coordinate;
+    const target = state && card.dataset.blockId
+      ? resolveCardDropTarget(state.metadata, draggedBlockId, card.dataset.blockId, position)
+      : null;
+    this.anchorTarget = target;
+    const edge = target?.intent === "child" ? "child"
+      : target ? (target.intent === "before") !== reverse ? (axis === "x" ? "left" : "top")
+        : (axis === "x" ? "right" : "bottom") : undefined;
+    this.markDropTarget(target ? card : null, edge);
+    if (target) event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = target ? "move" : "none";
   }
 
-  handleCardDrop(event: DragEvent): void {
+  async handleCardDrop(event: DragEvent): Promise<void> {
     if (!this.port.read.getSettings().dragAndDrop || !this.isOwnDrag(event)) return;
     event.preventDefault();
     event.stopPropagation();
-    const column = this.port.getColumn((event.currentTarget as HTMLElement).dataset.columnKey ?? "");
-    if (column) {
-      runAsyncAction(this.applyDrop(column, event), error => this.port.onError?.(error));
+    const target = this.anchorTarget;
+    const card = event.currentTarget as HTMLElement;
+    if (!target || target.anchorId !== card.dataset.blockId) {
+      this.handleCardDragEnd();
+      return;
     }
+    await this.commitDrop((tree, sourceId) => resolveCardDropTarget(
+      tree, sourceId, target.anchorId, 0.5, target.intent
+    ));
   }
 
   handleCardDragEnd(): void {
-    this.dragState = null;
-    this.dragSession = null;
-    this.cleanupDragPreview();
+    this.reset();
     this.port.requestRender();
   }
 
-  async applyDrop(_column: BranchColumnModel, event?: DragEvent): Promise<void> {
+  async applyDrop(column: BranchColumnModel, event?: DragEvent): Promise<void> {
     if (!this.port.read.getSettings().dragAndDrop || event && !this.isOwnDrag(event)
       || !this.dragState || !this.port.read.getState()) {
       return;
     }
 
+    if (column.blocks.length > 0) return;
     event?.preventDefault();
+    const targetParentId = column.parentId;
+    await this.commitDrop(tree => ({ parentId: targetParentId, index: getChildren(tree, targetParentId).length }));
+  }
 
-    const { draggedBlockId, targetIndex, targetParentId } = this.dragState;
-    this.dragState = null;
-    this.dragSession = null;
-    this.cleanupDragPreview();
-    await this.port.move("Move block", (metadata) => ({
-      metadata: moveBlockToParentAtIndex(metadata, draggedBlockId, targetParentId, targetIndex),
-      selectedBlockId: draggedBlockId
-    }));
+  private async commitDrop(resolve: (tree: BranchTreeMetadata, sourceId: BranchBlockId) => { parentId: BranchBlockId | null; index: number } | null): Promise<void> {
+    const sourceId = this.dragState?.draggedBlockId;
+    this.reset();
+    this.port.requestRender();
+    if (sourceId) await this.commitMove(sourceId, tree => resolve(tree, sourceId));
+  }
+
+  moveUnder(sourceId: BranchBlockId, parentId: BranchBlockId): Promise<void> {
+    return this.commitMove(sourceId, tree => resolveCardDropTarget(tree, sourceId, parentId, 0.5, "child"));
+  }
+
+  private async commitMove(sourceId: BranchBlockId, resolve: (tree: BranchTreeMetadata) => { parentId: BranchBlockId | null; index: number } | null): Promise<void> {
+    const state = this.port.read.getState();
+    if (!state) return;
+    const target = resolve(state.metadata);
+    if (!target || !canMoveCard(state.metadata, sourceId, target.parentId, target.index)) return;
+    const sourcePath = this.port.read.getFilePath();
+    await this.port.move("Move block", tree => {
+      if (this.port.read.getFilePath() !== sourcePath) return null;
+      const current = resolve(tree);
+      if (!current || !canMoveCard(tree, sourceId, current.parentId, current.index)) return null;
+      const moved = moveBlockToParentAtIndex(tree, sourceId, current.parentId, current.index);
+      return {
+        metadata: current.parentId && getBlock(moved, current.parentId)?.collapsed
+          ? setBlockCollapsed(moved, current.parentId, false) : moved,
+        selectedBlockId: sourceId
+      };
+    });
+  }
+
+  private markDropTarget(card: HTMLElement | null, edge?: string): void {
+    if (this.markedCard !== card) this.markedCard?.removeAttribute("data-arbor-card-drop");
+    if (edge) card?.setAttribute("data-arbor-card-drop", edge);
+    this.markedCard = card;
   }
 
   rememberCardPointerPosition(blockId: BranchBlockId, clientX: number, clientY: number): void {
@@ -234,13 +247,13 @@ export class DragDropController {
     preview.dataset.blockId = blockId;
     preview.setAttribute("aria-hidden", "true");
     preview.querySelectorAll<HTMLElement>("[tabindex]").forEach((element) => element.removeAttribute("tabindex"));
-    preview.setCssProps({ "--arbor-drag-preview-width": `${card.offsetWidth}px` });
-
     const rect = card.getBoundingClientRect();
     const stageRect = stage.getBoundingClientRect();
     const initialLeft = rect.left - stageRect.left;
     const initialTop = rect.top - stageRect.top;
     preview.setCssProps({
+      "--arbor-drag-preview-width": `${card.offsetWidth}px`,
+      "--arbor-drag-preview-scale": `${card.offsetWidth > 0 ? rect.width / card.offsetWidth : 1}`,
       "--arbor-drag-preview-x": `${Math.round(initialLeft)}px`,
       "--arbor-drag-preview-y": `${Math.round(initialTop)}px`
     });
@@ -273,8 +286,9 @@ export class DragDropController {
   }
 
   private handleDocumentDragOver(event: DragEvent): void {
-    if (!this.dragPreviewEl) {
-      return;
+    if (this.markedCard && !this.markedCard.contains(event.target as Node | null)) {
+      this.markDropTarget(null);
+      this.anchorTarget = null;
     }
 
     this.updateDragPreviewPointer(event);
@@ -294,10 +308,10 @@ export class DragDropController {
       return;
     }
 
-    this.dragPreviewFrame = window.requestAnimationFrame(() => {
+    this.dragPreviewFrame = this.port.getDocument().defaultView?.requestAnimationFrame(() => {
       this.dragPreviewFrame = null;
       this.syncDragPreviewPosition();
-    });
+    }) ?? null;
   }
 
   private syncDragPreviewPosition(): void {
@@ -318,7 +332,7 @@ export class DragDropController {
   private cleanupDragPreview(): void {
     this.port.getDocument().removeEventListener("dragover", this.documentDragOverHandler);
     if (this.dragPreviewFrame !== null) {
-      window.cancelAnimationFrame(this.dragPreviewFrame);
+      this.port.getDocument().defaultView?.cancelAnimationFrame(this.dragPreviewFrame);
       this.dragPreviewFrame = null;
     }
 
@@ -328,23 +342,9 @@ export class DragDropController {
     this.dragPreviewOffset = { x: 0, y: 0 };
     this.lastCardPointerPosition = null;
     this.port.getStage()?.removeClass("is-dragging");
-    this.port.getRoot().querySelectorAll(".arbor-card.is-drag-source").forEach((element) => {
+    this.port.getRoot().querySelectorAll(".is-drag-source").forEach((element) => {
       element.classList.remove("is-drag-source");
     });
   }
 
-  private updateDragState(nextDragState: DragState): void {
-    const current = this.dragState;
-    if (
-      current?.draggedBlockId === nextDragState.draggedBlockId &&
-      current?.targetParentId === nextDragState.targetParentId &&
-      current?.targetIndex === nextDragState.targetIndex &&
-      current?.columnKey === nextDragState.columnKey
-    ) {
-      return;
-    }
-
-    this.dragState = nextDragState;
-    this.port.requestRender();
-  }
 }

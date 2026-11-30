@@ -23,8 +23,7 @@ function controllerForTree() {
     },
     usesTouchControls: () => false,
     isEditing: () => false,
-    selectBlock: vi.fn(),
-    move: async (_label, mutate) => { state.metadata = mutate(state.metadata).metadata; },
+    move: async (_label, mutate) => { state.metadata = mutate(state.metadata)?.metadata ?? state.metadata; },
     requestRender
   });
   return { controller, requestRender, state };
@@ -37,6 +36,20 @@ function startDrag(controller: DragDropController, blockId: string) {
   const card = { dataset: { blockId, columnKey: "depth-1", blockIndex: "0" }, addClass() {} };
   controller.handleCardDragStart({ currentTarget: card, target: card, dataTransfer: transfer } as unknown as DragEvent);
   return transfer;
+}
+
+function targetEvent(blockId: string, transfer: ReturnType<typeof startDrag>, clientY: number) {
+  const attributes = new Map<string, string>();
+  const preventDefault = vi.fn();
+  const event = {
+    currentTarget: {
+      dataset: { blockId }, getBoundingClientRect: () => ({ top: 0, height: 20 }),
+      setAttribute: (name: string, value: string) => attributes.set(name, value),
+      removeAttribute: (name: string) => attributes.delete(name)
+    },
+    dataTransfer: transfer, clientY, stopPropagation() {}, preventDefault
+  } as unknown as DragEvent;
+  return { event, attributes, preventDefault };
 }
 
 describe("DragDropController", () => {
@@ -79,60 +92,39 @@ describe("DragDropController", () => {
   it("moves a leaf to root children at index 1 through the real move mutation callback", async () => {
     const { controller, state } = controllerForTree();
     const transfer = startDrag(controller, "leaf");
-    controller.handleCardDragOver({
-      currentTarget: { dataset: { columnKey: "depth-1", blockIndex: "1" }, getBoundingClientRect: () => ({ top: 0, height: 20 }) },
-      dataTransfer: transfer,
-      clientY: 0,
-      preventDefault: () => {}
-    } as unknown as DragEvent);
-    await controller.applyDrop({ key: "depth-1", label: "Root children", parentId: "root", blocks: [] });
+    const target = targetEvent("second", transfer, 0);
+    controller.handleCardDragOver(target.event);
+    expect(target.attributes.get("data-arbor-card-drop")).toBe("top");
+    await controller.handleCardDrop(target.event);
 
     expect(getChildren(state.metadata, "root").map((block) => block.id)).toEqual(["first", "leaf", "second"]);
     expect(state.metadata.blocks.find((block) => block.id === "leaf")?.parentId).toBe("root");
+    expect(target.attributes.size).toBe(0);
   });
 
-  it("runs the move callback for self and descendant drops while the real tree stays unchanged", async () => {
-    const { state } = controllerForTree();
-    const before = JSON.stringify(state.metadata);
-    const moves: string[] = [];
-    const controllerWithMoveOrder = new DragDropController({
-      read: { getState: () => state, getSettings: fixtureSettings, getMode: () => "editor", getFilePath: () => "fixture.md" },
-      getDocument: () => ({ addEventListener: vi.fn(), removeEventListener: vi.fn() } as unknown as Document),
-      getRoot: () => ({ querySelectorAll: () => [], createEl: () => ({ remove() {} }) } as unknown as HTMLElement),
-      getStage: () => null,
-      getColumn: (key) => {
-        if (key === "depth-1") return { key, label: "First", parentId: "first", blocks: [] };
-        if (key === "depth-2") return { key, label: "Leaf", parentId: "leaf", blocks: [] };
-        return null;
-      },
-      usesTouchControls: () => false,
-      isEditing: () => false,
-      selectBlock: () => {},
-      move: async (label, mutate) => {
-        moves.push(label);
-        state.metadata = mutate(state.metadata).metadata;
-      },
-      requestRender: () => {}
-    });
-    let transfer = startDrag(controllerWithMoveOrder, "first");
-    controllerWithMoveOrder.handleCardDragOver({
-      currentTarget: { dataset: { columnKey: "depth-1", blockIndex: "0" }, getBoundingClientRect: () => ({ top: 0, height: 20 }) },
-      dataTransfer: transfer,
-      clientY: 0,
-      preventDefault: () => {}
-    } as unknown as DragEvent);
-    await controllerWithMoveOrder.applyDrop({ key: "depth-1", label: "First", parentId: "first", blocks: [] });
-    transfer = startDrag(controllerWithMoveOrder, "first");
-    controllerWithMoveOrder.handleCardDragOver({
-      currentTarget: { dataset: { columnKey: "depth-2", blockIndex: "0" }, getBoundingClientRect: () => ({ top: 0, height: 20 }) },
-      dataTransfer: transfer,
-      clientY: 0,
-      preventDefault: () => {}
-    } as unknown as DragEvent);
-    await controllerWithMoveOrder.applyDrop({ key: "depth-2", label: "Leaf", parentId: "leaf", blocks: [] });
+  it("does not accept self or descendant targets", async () => {
+    const { controller, state } = controllerForTree();
+    const before = state.metadata;
+    for (const id of ["first", "leaf"]) {
+      const target = targetEvent(id, startDrag(controller, "first"), 10);
+      controller.handleCardDragOver(target.event);
+      expect(target.preventDefault).not.toHaveBeenCalled();
+      expect(target.attributes.size).toBe(0);
+      await controller.handleCardDrop(target.event);
+    }
+    expect(state.metadata).toBe(before);
+  });
 
-    expect(JSON.stringify(state.metadata)).toBe(before);
-    expect(moves).toEqual(["Move block", "Move block"]);
+  it("does not apply a marked target that was removed before drop", async () => {
+    const { controller, state } = controllerForTree();
+    const target = targetEvent("second", startDrag(controller, "first"), 10);
+    controller.handleCardDragOver(target.event);
+    expect(target.attributes.get("data-arbor-card-drop")).toBe("child");
+    state.metadata.blocks = state.metadata.blocks.filter(block => block.id !== "second");
+    const before = state.metadata;
+    await controller.handleCardDrop(target.event);
+    expect(state.metadata).toBe(before);
+    expect(target.attributes.size).toBe(0);
   });
 
   it("refuses a drag from a textarea when it belongs to the actively edited card", () => {
@@ -145,7 +137,6 @@ describe("DragDropController", () => {
       getColumn: () => ({ key: "root", label: "Root", parentId: null, blocks: getChildren(state.metadata, null) }),
       usesTouchControls: () => false,
       isEditing: (id) => id === "first",
-      selectBlock: () => {},
       move: async () => {},
       requestRender: () => {}
     });
@@ -193,7 +184,7 @@ describe("DragDropController", () => {
     let controller!: DragDropController;
     const move = vi.fn(async (
       _label: string,
-      mutate: (tree: BranchTreeMetadata) => BranchTreeMutationResult
+      mutate: (tree: BranchTreeMetadata) => BranchTreeMutationResult | null
     ) => {
       expect(controller.getDragState()).toBeNull();
       expect(removeStageClass).toHaveBeenCalledWith("is-dragging");
@@ -207,7 +198,6 @@ describe("DragDropController", () => {
       getColumn: (key) => key === "depth-1" ? { key, label: "Root children", parentId: "root", blocks: getChildren(state.metadata, "root") } : null,
       usesTouchControls: () => false,
       isEditing: () => false,
-      selectBlock: () => {},
       move,
       requestRender: () => {}
     });
@@ -218,8 +208,8 @@ describe("DragDropController", () => {
     controller.reset();
     controller.reset();
 
-    expect(addEventListener).toHaveBeenCalledExactlyOnceWith("dragover", expect.any(Function));
-    expect(removeEventListener).toHaveBeenCalledTimes(4);
+    expect(addEventListener).toHaveBeenCalledWith("dragover", expect.any(Function));
+    expect(addEventListener).toHaveBeenCalledWith("keydown", expect.any(Function));
     expect(removeEventListener).toHaveBeenLastCalledWith("dragover", addEventListener.mock.calls[0][1]);
     expect(removeStageClass).toHaveBeenCalledTimes(4);
     expect(move).toHaveBeenCalledOnce();

@@ -74,6 +74,7 @@ beforeAll(async () => {
           };
         }
         export class Modal { static instances = []; constructor() { this.contentEl = element(); this.modalEl = element(); Modal.instances.push(this); } open() { this.opened = true; } close() { this.closed = true; } }
+        export class FuzzySuggestModal {}
         export class ButtonComponent { static instances = []; constructor(container) { this.text = ''; this.disabled = false; this.container = container; this.buttonEl = container.createEl('button'); ButtonComponent.instances.push(this); } setButtonText(text) { this.text = text; return this; } setDisabled(value) { this.disabled = value; return this; } setCta() { return this; } setWarning() { return this; } onClick(action) { this.action = action; return this; } }
         export class FileView { static closes = 0; onClose() { FileView.closes += 1; return Promise.resolve(); } }
         export class Notice {}
@@ -136,6 +137,7 @@ async function fixture() {
     file, loadGeneration: 1, documentController: controller, editor, presentationMode: "editor",
     ingestion: { cancelPending() {}, close() {} },
     ingestionRouting: { clearGesture() {} },
+    dragDropController: { reset() { overviewEffects.push("reset-drag"); } },
     contentEl: { win: { navigator: { clipboard: { writeText: async (text: string) => { clipboard.push(text); } } } } },
     reportActionError: (error: unknown) => errors.push(error),
     onLoadFile: async () => { view.loadGeneration += 1; editor.reset(); controller.reset(); view.file = file; controller.replaceLoadedState((await controller.readLoadedFileState(file, "first")).state); },

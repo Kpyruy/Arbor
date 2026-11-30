@@ -205,7 +205,9 @@ Manual zoom stops automatic fitting at your chosen scale. Click **Stop zoom** or
 
 ### Tree overview
 
-Use **Tree overview** from the view menu or Command Palette to see every block in one connected map. Drag empty space to pan; Ctrl/Cmd + mouse wheel changes zoom. Cards render normal Obsidian Markdown and grow to fit their content. Select a card, then press `Enter` or double-click it to edit directly in place; Arbor smoothly reveals the editor when it is outside the viewport. Export the whole map as a PNG or one-page PDF from the overview menu. Overview always shows collapsed descendants and does not support drag-and-drop reparenting.
+Use **Tree overview** from the view menu or Command Palette to see every block in one connected map. Drag empty space to pan; Ctrl/Cmd + mouse wheel changes zoom. Cards render normal Obsidian Markdown and grow to fit their content. Select a card, then press `Enter` or double-click it to edit directly in place; Arbor smoothly reveals the editor when it is outside the viewport. Export the whole map as a PNG or one-page PDF from the overview menu. Overview always shows collapsed descendants.
+
+In either view, drag a card onto the center of another card to make it a child, or onto a marked edge to insert it beside that card. The whole branch moves together. Use **Move to…** in the card menu to choose a parent without dragging.
 
 Set **Tree overview layout** in Arbor settings to **Horizontal** (the default), **Vertical — root at bottom** (children grow upward), or **Vertical — root at top** (children grow downward). The same choices in the view menu save the layout for the current note. Notes without their own choice follow the plugin setting.
 

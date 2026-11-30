@@ -38,6 +38,7 @@ export interface MenuCommands {
 export interface ViewMenusPort {
   startActiveZoom?(id: BranchBlockId): void;
   focusOverviewBranch?(id: BranchBlockId): Promise<void>;
+  moveCardTo?(id: BranchBlockId): void;
   pasteContentIntoCard(id: BranchBlockId): Promise<void>;
   hasRetainedIncomingContent(): boolean;
   recoverIncomingContent(): void;
@@ -219,6 +220,9 @@ export class ViewMenus {
     if (this.port.focusOverviewBranch) menu.addItem(item => item.setTitle("Focus on branch").setIcon("git-branch")
       .setDisabled(!state || !getBlock(state.metadata, blockId))
       .onClick(() => runAsyncAction(this.port.focusOverviewBranch!(blockId), error => this.port.reportError("[Arbor] Branch focus failed", error))));
+    if (this.port.moveCardTo) menu.addItem(item => item.setTitle("Move to…").setIcon("corner-down-right")
+      .setDisabled(this.port.read.getMode() === "output" || !state || !getBlock(state.metadata, blockId))
+      .onClick(() => this.port.moveCardTo?.(blockId)));
     menu.addItem(item => item.setTitle("Paste content into card").setIcon("clipboard-paste")
       .setDisabled(this.port.read.getMode() === "output" || !state || !getBlock(state.metadata, blockId))
       .onClick(() => runAsyncAction(this.port.pasteContentIntoCard(blockId), error => this.port.reportError("[Arbor] Paste failed", error))));

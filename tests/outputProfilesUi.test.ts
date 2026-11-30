@@ -62,6 +62,7 @@ beforeAll(async () => {
             "export class MarkdownView {}",
             "export class Menu {}",
             "export class Modal {}",
+            "export class FuzzySuggestModal {}",
             "export const testNotices = []; export class Notice { constructor(message) { testNotices.push(message); } }",
             "export class TFile {}",
             "export class WorkspaceLeaf {}",

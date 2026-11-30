@@ -103,6 +103,8 @@ import { projectOverviewSubtree } from "./overview/overviewFocus";
 import { TouchController } from "./interaction/TouchController";
 import { BranchRenderer, routeBranchViewportWheel } from "./branch/BranchRenderer";
 import { DragDropController } from "./branch/DragDropController";
+import { resolveCardDropTarget } from "./branch/cardDropTarget";
+import { MoveCardModal } from "./modals/MoveCardModal";
 import { LinearPreviewController } from "./preview/LinearPreviewController";
 import { OutputPreviewController } from "./preview/OutputPreviewController";
 import { SearchController } from "./chrome/SearchController";
@@ -625,14 +627,12 @@ export class ArborView extends FileView {
       },
       getDocument: () => this.contentEl.ownerDocument,
       getRoot: () => this.contentEl,
-      getStage: () => this.columnsStageEl,
+      getStage: () => this.presentationMode === "overview" ? this.overview.getElements().stage : this.columnsStageEl,
       getColumn: (key) => this.branchRenderer.getColumn(key),
       usesTouchControls: () => this.usesTouchControls,
       isEditing: (id) => this.editor.getSession()?.blockId === id,
-      selectBlock: (id, options) => this.selectBlock(id, options),
       move: (label, mutate) => this.applyMutation(label, mutate),
-      requestRender: () => this.render(),
-      onError: error => this.reportActionError(error)
+      requestRender: () => this.render()
     });
     this.branchRenderer = new BranchRenderer({
       read: {
@@ -654,7 +654,7 @@ export class ArborView extends FileView {
         dragStart: (event) => this.dragDropController.handleCardDragStart(event),
         dragEnd: () => this.dragDropController.handleCardDragEnd(),
         dragOver: (event) => this.dragDropController.handleCardDragOver(event),
-        drop: (event) => this.dragDropController.handleCardDrop(event),
+        drop: (event) => runAsyncAction(this.dragDropController.handleCardDrop(event), error => this.reportActionError(error)),
         columnDragOver: (event) => this.dragDropController.handleColumnDragOver(event),
         columnDrop: (event, column) => this.dragDropController.applyDrop(column, event)
       },
@@ -670,6 +670,13 @@ export class ArborView extends FileView {
       setCollapsedState: (id, collapsed) => this.setCollapsedState(id, collapsed)
     });
     this.overview = new TreeOverviewController({
+      cardDrag: {
+        enabled: () => this.plugin.settings.dragAndDrop && !this.usesTouchControls,
+        start: event => this.dragDropController.handleCardDragStart(event),
+        over: (event, axis, reverse) => this.dragDropController.handleCardDragOver(event, axis, reverse),
+        drop: event => runAsyncAction(this.dragDropController.handleCardDrop(event), error => this.reportActionError(error)),
+        end: () => this.dragDropController.handleCardDragEnd()
+      },
       getFocusRootId: () => this.overviewFocusRootId,
       getOverviewOrientation: () => this.getOverviewOrientation(),
       captureOverviewEditorSelection: () => this.captureOverviewEditorSelection(),
@@ -807,6 +814,7 @@ export class ArborView extends FileView {
     this.menus = new ViewMenus({
       startActiveZoom: id => this.startActiveZoom(id),
       focusOverviewBranch: id => this.focusOverviewBranch(id),
+      moveCardTo: id => this.openMoveCardPicker(id),
       pasteContentIntoCard: id => this.pasteContentIntoCard(id),
       hasRetainedIncomingContent: () => this.ingestion.getRetained().length > 0,
       recoverIncomingContent: () => this.showIncomingContentRecovery(),
@@ -901,6 +909,26 @@ export class ArborView extends FileView {
   private openViewMenu(event?: MouseEvent): void { this.menus.openViewMenu(event); }
   private openOutputProfileMenu(event: MouseEvent): void { this.menus.openOutputProfileMenu(event); }
   private buildBlockMenu(blockId: BranchBlockId): Menu { return this.menus.buildBlockMenu(blockId); }
+
+  private openMoveCardPicker(sourceId: BranchBlockId): void {
+    const identity = this.documentController.getLoadedFileIdentity();
+    const tree = this.state?.metadata;
+    if (!identity || !tree || this.presentationMode === "output") return;
+    const targets = tree.blocks
+      .filter(block => resolveCardDropTarget(tree, sourceId, block.id, 0.5, "child"))
+      .map(block => ({
+        id: block.id,
+        label: getActivePath(tree, block.id).map(item => extractPathLabel(item.content, {
+          preferredPrefix: this.plugin.settings.breadcrumbLabelPreferredPrefix,
+          fallback: this.plugin.settings.breadcrumbLabelFallback
+        }) || "Untitled block").join(" / ")
+      }));
+    if (!targets.length) { new Notice("No other branch can receive this block."); return; }
+    new MoveCardModal(this.app, targets, targetId => {
+      if (!this.isSameLoadedFile(identity)) return;
+      runAsyncAction(this.dragDropController.moveUnder(sourceId, targetId), error => this.reportActionError(error));
+    }).open();
+  }
 
   private teardownShell(): void {
     this.ingestionRouting?.unbind();
@@ -1454,6 +1482,7 @@ export class ArborView extends FileView {
       this.overview.requestCenterOnNextRender();
       this.ingestion.cancelPending();
       this.ingestionRouting.clearGesture();
+      this.dragDropController.reset();
       this.presentationMode = "overview";
       this.render();
     }), error => this.reportActionError(error));
@@ -1465,6 +1494,7 @@ export class ArborView extends FileView {
       if (!this.isSameLoadedFile(loadedFileIdentity)) return;
       this.ingestion.cancelPending();
       this.ingestionRouting.clearGesture();
+      this.dragDropController.reset();
       this.presentationMode = "editor";
       this.render();
     }), error => this.reportActionError(error));
@@ -1472,6 +1502,7 @@ export class ArborView extends FileView {
 
   openOutputPreview(): void {
     this.activeZoom.disable();
+    this.dragDropController.reset();
     this.ingestion.cancelPending();
     this.ingestionRouting.clearGesture();
     this.presentationMode = "output";
@@ -2287,7 +2318,7 @@ export class ArborView extends FileView {
 
   private async applyMutation(
     label: string,
-    mutate: (metadata: BranchTreeMetadata) => BranchTreeMutationResult,
+    mutate: (metadata: BranchTreeMetadata) => BranchTreeMutationResult | null,
     autofocusSelection = false
   ): Promise<void> {
     await this.awaitDeferredReload();

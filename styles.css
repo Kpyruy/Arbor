@@ -2147,23 +2147,32 @@
   display: none;
 }
 
-.arbor-drop-indicator {
-  height: 3px;
+.arbor-view [data-arbor-card-drop="child"] {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: -2px;
+}
+
+.arbor-view.is-context-dim-mode .arbor-card[data-arbor-card-drop] { opacity: 1; }
+
+.arbor-view [data-arbor-card-drop]:not([data-arbor-card-drop="child"])::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
   border-radius: 999px;
   background: var(--interactive-accent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 45%, transparent);
 }
 
-.arbor-columns-stage.is-dragging .arbor-drop-indicator {
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--interactive-accent) 48%, transparent),
-    0 0 20px color-mix(in srgb, var(--interactive-accent) 24%, transparent);
-}
+.arbor-view [data-arbor-card-drop="top"]::after { inset: 0 0 auto; height: 3px; }
+.arbor-view [data-arbor-card-drop="bottom"]::after { inset: auto 0 0; height: 3px; }
+.arbor-view [data-arbor-card-drop="left"]::after { inset: 0 auto 0 0; width: 3px; }
+.arbor-view [data-arbor-card-drop="right"]::after { inset: 0 0 0 auto; width: 3px; }
 
-.arbor-view .arbor-card.arbor-drag-preview {
+.arbor-view :is(.arbor-card, .arbor-overview-card).arbor-drag-preview {
   position: absolute;
   top: 0;
   left: 0;
+  transform-origin: top left;
   width: var(--arbor-drag-preview-width, auto);
   z-index: 5;
   margin: 0;
@@ -2173,7 +2182,7 @@
   box-shadow:
     0 20px 42px rgba(0, 0, 0, 0.28),
     0 0 0 1px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
-  transform: translate3d(var(--arbor-drag-preview-x, 0px), var(--arbor-drag-preview-y, 0px), 0);
+  transform: translate3d(var(--arbor-drag-preview-x, 0px), var(--arbor-drag-preview-y, 0px), 0) scale(var(--arbor-drag-preview-scale, 1));
   transition:
     transform 72ms linear,
     opacity 120ms ease,

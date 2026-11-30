@@ -11,6 +11,13 @@ import { hasMeaningfulRenderedContent } from "../renderedContent";
 import type { BranchViewContext, EditingSession, EditorPort, MarkdownPort, OverviewEditorSelectionSnapshot, SelectionPort, ViewReadPort } from "../state/viewTypes";
 
 export interface TreeOverviewPort {
+  cardDrag?: {
+    enabled(): boolean;
+    start(event: DragEvent): void;
+    over(event: DragEvent, axis: "x" | "y", reverse: boolean): void;
+    drop(event: DragEvent): void;
+    end(): void;
+  };
   getFocusRootId?(): BranchBlockId | null;
   read: ViewReadPort;
   editor: EditorPort;
@@ -128,6 +135,15 @@ export class TreeOverviewController {
       card.toggleClass("is-zoomed-out", zoom < 0.78);
       const session = this.port.editor.getSession();
       const isEditingCard = session?.blockId === block.id && session.origin === "overview";
+      if (this.port.cardDrag) {
+        const drag = this.port.cardDrag;
+        const horizontal = orientation === "horizontal";
+        card.draggable = drag.enabled() && !isEditingCard;
+        card.addEventListener("dragstart", event => drag.start(event));
+        card.addEventListener("dragover", event => drag.over(event, horizontal ? "y" : "x", !horizontal && direction === "rtl"));
+        card.addEventListener("drop", event => drag.drop(event));
+        card.addEventListener("dragend", () => drag.end());
+      }
       if (isEditingCard && session) {
         card.addClass("is-editing");
         const editor = card.createEl("textarea", { cls: "arbor-editor arbor-overview-editor-input" });

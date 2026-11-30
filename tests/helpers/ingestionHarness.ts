@@ -76,6 +76,13 @@ export async function loadIngestionView(): Promise<void> {
           }
           export class MarkdownView {}
           export class Modal { constructor(app) { this.modalEl = app.root.createDiv(); this.contentEl = this.modalEl.createDiv(); } open() {} close() { this.modalEl.remove(); } }
+          export class FuzzySuggestModal extends Modal {
+            setPlaceholder() {}
+            open() {
+              for (const item of this.getItems()) this.contentEl.createEl("button", { text: this.getItemText(item) })
+                .addEventListener("click", () => { this.close(); this.onChooseItem(item); });
+            }
+          }
           export class ButtonComponent {
             constructor(root) { this.buttonEl = root.createEl("button"); }
             setButtonText(text) { this.buttonEl.textContent = text; return this; }

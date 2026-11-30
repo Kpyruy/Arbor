@@ -621,11 +621,15 @@ describe("content ingestion through production view/controller DOM routes", () =
     test.card().dispatchEvent(test.event("dragstart", data));
     test.root.querySelector(".arbor-card-list")!.dispatchEvent(test.event("drop", test.transfer("unknown", "text/html")));
     expect(test.writes).toEqual([]);
-    test.card("second").dispatchEvent(test.event("dragover", data));
+    const target = test.card("second");
+    target.getBoundingClientRect = () => new test.win.DOMRect(0, 0, 200, 80);
+    target.dispatchEvent(Object.assign(test.event("dragover", data), { clientX: 100, clientY: 40 }));
+    expect(target.dataset.arborCardDrop).toBe("child");
     test.card("second").dispatchEvent(test.event("drop", data));
     await test.settle();
     expect(test.writes).toHaveLength(1);
     expect(test.content()).toBe("First");
+    expect(test.view.documentController.getState()!.metadata.blocks.find(block => block.id === "first")?.parentId).toBe("second");
     expect(test.view.ingestion.getRetained()).toEqual([]);
   });
 
@@ -656,11 +660,57 @@ describe("content ingestion through production view/controller DOM routes", () =
     test.card("second").dispatchEvent(test.event("drop", foreign));
     await test.settle();
     expect(test.writes).toEqual([]);
-    test.card("second").dispatchEvent(test.event("dragover", own));
+    const target = test.card("second");
+    target.getBoundingClientRect = () => new test.win.DOMRect(0, 0, 200, 80);
+    target.dispatchEvent(Object.assign(test.event("dragover", own), { clientX: 100, clientY: 40 }));
     test.card("second").dispatchEvent(test.event("drop", own));
     await test.settle();
     expect(test.writes).toHaveLength(1);
     expect(test.content("second")).toBe("Second");
+  });
+
+  it.each(["editor", "overview"] as const)("moves the subtree through the marked child target in %s", async mode => {
+    const test = await ingestionHarness(mode, "vertical-bottom-up");
+    try {
+      await test.view.setCollapsedState("second", true);
+      await test.view.renderNow();
+      const card = test.card("first");
+      const target = test.card("second");
+      target.getBoundingClientRect = () => new test.win.DOMRect(10, 30, 200, 80);
+      const data = test.transfer();
+      card.dispatchEvent(test.event("dragstart", data));
+      target.dispatchEvent(Object.assign(test.event("dragover", data), { clientX: 110, clientY: 70 }));
+      expect(target.dataset.arborCardDrop).toBe("child");
+      expect(target.classList.contains("is-content-drop-target")).toBe(false);
+      target.dispatchEvent(test.event("drop", data));
+      await test.settle();
+      const blocks = test.view.documentController.getState()!.metadata.blocks;
+      expect(blocks.find(block => block.id === "first")).toMatchObject({ parentId: "second", appearance: { cardColor: "#123456" } });
+      expect(blocks.find(block => block.id === "second")?.collapsed).toBe(false);
+      expect(blocks.find(block => block.id === "leaf")?.parentId).toBe("first");
+      expect(test.writes).toHaveLength(2);
+      expect(target.dataset.arborCardDrop).toBeUndefined();
+      await test.view.undo();
+      const restored = test.view.documentController.getState()!.metadata.blocks;
+      expect(restored.find(block => block.id === "first")?.parentId).toBe("root");
+      expect(restored.find(block => block.id === "second")?.collapsed).toBe(true);
+    } finally { await test.view.onClose(); }
+  });
+
+  it("moves through the keyboard/touch picker without offering a descendant", async () => {
+    const test = await ingestionHarness();
+    try {
+      test.view.buildBlockMenu("first").items.find(item => item.title === "Move to…")!.action();
+      const buttons = Array.from(test.root.querySelectorAll("button"));
+      expect(buttons.some(button => button.textContent === "Root / First / Leaf")).toBe(false);
+      const target = buttons.find(button => button.textContent === "Root / Second");
+      expect(target).toBeDefined();
+      target!.click();
+      await test.settle();
+      const blocks = test.view.documentController.getState()!.metadata.blocks;
+      expect(blocks.find(block => block.id === "first")?.parentId).toBe("second");
+      expect(test.writes).toHaveLength(1);
+    } finally { await test.view.onClose(); }
   });
 
   it("leaves link activation native to the existing navigation controller", async () => {

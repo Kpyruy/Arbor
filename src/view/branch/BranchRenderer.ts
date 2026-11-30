@@ -296,19 +296,11 @@ export class BranchRenderer {
 
     const desiredNodes: HTMLElement[] = [];
     for (let index = 0; index < column.blocks.length; index += 1) {
-      if (this.port.getDragState() && this.port.getDragState()?.columnKey === column.key && this.port.getDragState()?.targetIndex === index) {
-        desiredNodes.push(this.ensureIndicatorNode(cardsEl, existingChildren, `indicator-${column.key}-${index}`));
-      }
-
       const block = column.blocks[index];
       const card = this.ensureCardNode(cardsEl, existingChildren, block.id);
       await this.syncCardNode(card, block, column, index, context, isCurrent);
       if (!isCurrent()) return;
       desiredNodes.push(card);
-    }
-
-    if (this.port.getDragState() && this.port.getDragState()?.columnKey === column.key && this.port.getDragState()?.targetIndex === column.blocks.length) {
-      desiredNodes.push(this.ensureIndicatorNode(cardsEl, existingChildren, `indicator-${column.key}-${column.blocks.length}`));
     }
 
     desiredNodes.forEach((node, index) => {
@@ -324,19 +316,6 @@ export class BranchRenderer {
         node.remove();
       }
     });
-  }
-
-  private ensureIndicatorNode(cardsEl: HTMLElement, existingChildren: Map<string, HTMLElement>, key: string): HTMLElement {
-    const existing = existingChildren.get(key);
-    if (existing) {
-      existing.className = "arbor-drop-indicator";
-      existing.dataset.nodeKey = key;
-      return existing;
-    }
-
-    const indicator = cardsEl.createDiv({ cls: "arbor-drop-indicator" });
-    indicator.dataset.nodeKey = key;
-    return indicator;
   }
 
   private ensureCardNode(cardsEl: HTMLElement, existingChildren: Map<string, HTMLElement>, blockId: BranchBlockId): HTMLElement {
