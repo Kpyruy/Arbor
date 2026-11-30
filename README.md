@@ -72,7 +72,7 @@ Output Profiles let one Arbor note hold the complete tree while producing differ
 - In a custom profile, right-click a card to **Include block only**, **Exclude block only**, **Include subtree**, or **Exclude subtree**. Inherited exclusions stay visible in the editor and explain which parent rule caused them.
 - Presets in **Output profiles** provide **Include all**, **Exclude all**, **Invert selection**, **Include only selected branch**, **Root blocks only**, and **Reset profile**.
 - **Output preview** renders only the included Markdown in the current Arbor view. It never creates a temporary file or changes the source note.
-- **Export clean copy…** exports the active profile and can either omit excluded blocks or keep them as HTML comments. YAML frontmatter can be kept or removed independently.
+- **Export clean copy…** exports the active profile. Choose **Flat** for linear Markdown or **Nested outline** to keep child cards nested under their visible parents. Arbor remembers the layout per source note. You can omit excluded blocks or keep them as HTML comments, and keep or remove YAML independently.
 
 The source `.md` always retains the complete Arbor tree. Switching profiles, previewing, and exporting change the output version—not the source content.
 
@@ -306,6 +306,8 @@ For **Card color…**, **Branch color…**, or **Copy block link**, open a card'
 | Minimum zoom | `25%` | Lower zoom limit; cannot be below 25% or above the maximum |
 | Maximum zoom | `500%` | Upper zoom limit; cannot exceed 500% or fall below the minimum |
 | Preview snippet length | `220` chars | Maximum preview text for compact card snippets |
+| Current column visibility | `0%` | Brighten inactive cards in the active card's column in Branch Editor |
+| Other columns visibility | `0%` | Brighten inactive cards in the surrounding Branch Editor columns |
 | Drag and drop | `On` | Enable drag reorder and reparent; desktop only |
 | Ctrl/Cmd + wheel zoom | `On` | Allow scene zoom with `Ctrl/Cmd + mouse wheel` |
 | Auto-open managed notes | `On` | Open Arbor-managed notes directly in Arbor view |

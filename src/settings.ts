@@ -15,9 +15,21 @@ const OVERVIEW_ORIENTATION_OPTIONS = {
 };
 
 const ACTIVE_CARD_HEIGHT_OPTIONS = { bounded: "Limited height", content: "Fit content" };
+const CARD_VISIBILITY_CONTROLS = [
+  ["currentColumnVisibility", "Current column visibility", "Brighten inactive cards in the same column as the active card."],
+  ["otherColumnsVisibility", "Other columns visibility", "Brighten inactive cards in the surrounding Branch Editor columns."]
+] as const;
+
+type NumericSettingKey = "cardWidth" | "cardMinHeight" | "horizontalSpacing" | "verticalSpacing"
+  | "zoomLevel" | "minZoomLevel" | "maxZoomLevel" | "previewSnippetLength"
+  | typeof CARD_VISIBILITY_CONTROLS[number][0];
 
 export function normalizeActiveCardHeightMode(value: unknown): ArborSettings["activeCardHeightMode"] {
   return value === "content" ? "content" : "bounded";
+}
+
+export function normalizeCardVisibility(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(100, Math.max(0, Math.round(value))) : 0;
 }
 
 type ArborSettingControl =
@@ -42,6 +54,8 @@ export const DEFAULT_SETTINGS: ArborSettings = {
   cardWidth: 300,
   cardMinHeight: 120,
   activeCardHeightMode: "bounded",
+  currentColumnVisibility: 0,
+  otherColumnsVisibility: 0,
   horizontalSpacing: 20,
   verticalSpacing: 12,
   zoomLevel: 1,
@@ -129,6 +143,7 @@ export class ArborSettingTab extends PluginSettingTab {
       this.sliderDefinition("Maximum zoom", "Highest scene zoom, between the minimum zoom and 500%.", "maxZoomLevel", this.plugin.settings.minZoomLevel * 100, 500, 5, "%"),
       this.sliderDefinition("Default zoom", "Default scene zoom level.", "zoomLevel", this.plugin.settings.minZoomLevel * 100, this.plugin.settings.maxZoomLevel * 100, 5, "%"),
       this.sliderDefinition("Preview snippet length", "Maximum characters to show in card preview.", "previewSnippetLength", 80, 600, 10),
+      ...CARD_VISIBILITY_CONTROLS.map(([key, name, desc]) => this.sliderDefinition(name, desc, key, 0, 100, 5, "%")),
       this.toggleDefinition("Drag and drop", "Enable drag-and-drop reordering across columns.", "dragAndDrop"),
       this.toggleDefinition("Ctrl/Cmd + wheel zoom", "Zoom the branching scene with Ctrl/Cmd + mouse wheel.", "enableCtrlWheelZoom"),
       this.toggleDefinition("Auto-open managed notes", "Open managed notes directly in the branch view when you open them normally.", "autoOpenManagedNotes"),
@@ -170,6 +185,13 @@ export class ArborSettingTab extends PluginSettingTab {
 
   async setControlValue(key: string, value: unknown): Promise<void> {
     if (!(key in DEFAULT_SETTINGS)) {
+      return;
+    }
+
+    if (key === "currentColumnVisibility" || key === "otherColumnsVisibility") {
+      this.plugin.settings[key] = normalizeCardVisibility(value);
+      this.plugin.getBranchViews().forEach(view => view.refreshCardVisibility());
+      await this.plugin.saveSettings();
       return;
     }
 
@@ -283,6 +305,9 @@ export class ArborSettingTab extends PluginSettingTab {
     this.addNumericSetting(containerEl, "Maximum zoom", "Highest scene zoom, between the minimum zoom and 500%.", "maxZoomLevel", this.plugin.settings.minZoomLevel * 100, 500, 5, "%");
     this.addNumericSetting(containerEl, "Default zoom", "Default scene zoom level.", "zoomLevel", this.plugin.settings.minZoomLevel * 100, this.plugin.settings.maxZoomLevel * 100, 5, "%");
     this.addNumericSetting(containerEl, "Preview snippet length", "Maximum characters to show in card preview.", "previewSnippetLength", 80, 600, 10);
+    for (const [key, name, desc] of CARD_VISIBILITY_CONTROLS) {
+      this.addNumericSetting(containerEl, name, desc, key, 0, 100, 5, "%");
+    }
 
     if (!Platform.isMobile) {
       new Setting(containerEl)
@@ -423,10 +448,7 @@ export class ArborSettingTab extends PluginSettingTab {
     containerEl: HTMLElement,
     name: string,
     description: string,
-    key: keyof Pick<
-      ArborSettings,
-      "cardWidth" | "cardMinHeight" | "horizontalSpacing" | "verticalSpacing" | "zoomLevel" | "minZoomLevel" | "maxZoomLevel" | "previewSnippetLength"
-    >,
+    key: NumericSettingKey,
     min: number,
     max: number,
     step: number,
@@ -450,13 +472,14 @@ export class ArborSettingTab extends PluginSettingTab {
   private sliderDefinition(
     name: string,
     desc: string,
-    key: Extract<keyof ArborSettings, "cardWidth" | "cardMinHeight" | "horizontalSpacing" | "verticalSpacing" | "zoomLevel" | "minZoomLevel" | "maxZoomLevel" | "previewSnippetLength">,
+    key: NumericSettingKey,
     min: number,
     max: number,
     step: number,
     suffix = "px"
   ): ArborSettingDefinition {
-    const defaultValue = suffix === "%" ? DEFAULT_SETTINGS[key] * 100 : DEFAULT_SETTINGS[key];
+    const defaultValue = key === "zoomLevel" || key === "minZoomLevel" || key === "maxZoomLevel"
+      ? DEFAULT_SETTINGS[key] * 100 : DEFAULT_SETTINGS[key];
     return {
       name,
       desc,

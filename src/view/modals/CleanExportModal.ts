@@ -1,10 +1,15 @@
-import { ButtonComponent, Modal } from "obsidian";
-import type { CleanExportOptions } from "../../storage/cleanExport";
+import { ButtonComponent, Modal, type App } from "obsidian";
+import type { CleanExportLayout, CleanExportOptions } from "../../storage/cleanExport";
 
 export class CleanExportModal extends Modal {
   private resolved = false;
-  private options: CleanExportOptions = { frontmatter: "keep", excluded: "omit" };
+  private options: CleanExportOptions;
   private resolver: (value: CleanExportOptions | null) => void = () => undefined;
+
+  constructor(app: App, layout: CleanExportLayout) {
+    super(app);
+    this.options = { frontmatter: "keep", excluded: "omit", layout };
+  }
 
   waitForChoice(): Promise<CleanExportOptions | null> {
     return new Promise((resolve) => {
@@ -23,6 +28,13 @@ export class CleanExportModal extends Modal {
     });
 
     const choicesEl = contentEl.createDiv({ cls: "arbor-clean-export-choices" });
+    const layoutGroup = choicesEl.createDiv({
+      cls: "arbor-clean-export-group arbor-clean-export-layout",
+      attr: { role: "group", "aria-label": "Markdown layout" }
+    });
+    layoutGroup.createEl("strong", { text: "Markdown layout" });
+    this.addChoice(layoutGroup, { group: "layout", value: "flat" }, "Flat");
+    this.addChoice(layoutGroup, { group: "layout", value: "nested" }, "Nested outline");
     const frontmatterGroup = choicesEl.createDiv({ cls: "arbor-clean-export-group" });
     frontmatterGroup.createEl("strong", { text: "YAML frontmatter" });
     this.addChoice(frontmatterGroup, { group: "frontmatter", value: "keep" }, "Keep YAML");
@@ -54,11 +66,9 @@ export class CleanExportModal extends Modal {
     }
   }
 
-  private addChoice(
+  private addChoice<K extends keyof CleanExportOptions>(
     container: HTMLElement,
-    choice:
-      | { group: "frontmatter"; value: CleanExportOptions["frontmatter"] }
-      | { group: "excluded"; value: CleanExportOptions["excluded"] },
+    choice: { group: K; value: NonNullable<CleanExportOptions[K]> },
     label: string
   ): void {
     const choiceEl = container.createEl("label", { cls: "arbor-clean-export-choice" });
@@ -74,11 +84,7 @@ export class CleanExportModal extends Modal {
       if (!input.checked) {
         return;
       }
-      if (choice.group === "frontmatter") {
-        this.options = { ...this.options, frontmatter: choice.value };
-      } else {
-        this.options = { ...this.options, excluded: choice.value };
-      }
+      this.options = { ...this.options, [choice.group]: choice.value };
     });
     choiceEl.createSpan({ text: label });
   }

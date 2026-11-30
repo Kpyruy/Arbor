@@ -233,6 +233,8 @@ export class BranchRenderer {
   }
 
   private async syncColumn(columnEl: HTMLElement, column: BranchColumnModel, context: BranchViewContext, isCurrent: () => boolean): Promise<void> {
+    const selected = this.port.read.getState()?.selectedBlockId;
+    columnEl.toggleClass("is-active-column", column.blocks.some(block => block.id === selected));
     const cardsEl = columnEl.querySelector<HTMLElement>(".arbor-card-list") ?? columnEl.createDiv({ cls: "arbor-card-list" });
     cardsEl.dataset.columnKey = column.key;
     const nextParentId = column.parentId ?? "";

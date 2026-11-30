@@ -1,5 +1,5 @@
 import type { TFile } from "obsidian";
-import { buildCleanExportDocument, type CleanExportOptions } from "../../storage/cleanExport";
+import { buildCleanExportDocument, type CleanExportLayout, type CleanExportOptions } from "../../storage/cleanExport";
 import { buildSinglePageTreeOverviewPdf } from "../../treeOverviewPdf";
 import type { TreeOverviewExportFormat, TreeOverviewExportQuality } from "../../treeOverviewExport";
 import type { TreeOverviewExportOptions } from "../modals/TreeOverviewExportModal";
@@ -18,9 +18,9 @@ export interface ExportPort {
   getSession(this: void): EditingSession | null;
   clearBlurCommitTimer(this: void): void;
   commitEditIfNeeded(this: void): Promise<void>;
-  chooseClean(this: void): Promise<CleanExportOptions | null>;
+  chooseClean(this: void, source: TFile): Promise<CleanExportOptions | null>;
   chooseTree(this: void): Promise<TreeOverviewExportOptions | null>;
-  createCleanCopy(this: void, source: TFile, contents: string): Promise<TFile>;
+  createCleanCopy(this: void, source: TFile, contents: string, layout: CleanExportLayout): Promise<TFile>;
   openMarkdown(this: void, file: TFile): Promise<void>;
   createTreeExport(this: void, source: TFile, format: TreeOverviewExportFormat, contents: Uint8Array): Promise<TFile>;
   snapshot(this: void): Promise<OverviewSnapshot>;
@@ -44,7 +44,7 @@ export class ExportController {
     const { frontmatter, metadata, outputState } = state;
     const pendingEdit = this.toPendingEdit(this.port.getSession());
     this.port.clearBlurCommitTimer();
-    const options = await this.port.chooseClean();
+    const options = await this.port.chooseClean(source);
     if (!options || this.port.getFile() !== source || !this.port.getState()) {
       return;
     }
@@ -57,7 +57,7 @@ export class ExportController {
         options,
         pendingEdit
       );
-      const exported = await this.port.createCleanCopy(source, contents);
+      const exported = await this.port.createCleanCopy(source, contents, options.layout ?? "flat");
       await this.port.openMarkdown(exported);
     } catch (error) {
       this.port.reportError("Arbor could not create the clean export copy.", error);

@@ -1777,27 +1777,35 @@
   box-shadow: 0 16px 34px rgba(0, 0, 0, 0.22);
 }
 
+.arbor-view.is-context-dim-mode .arbor-column {
+  --arbor-card-visibility: var(--arbor-other-columns-visibility, 0);
+}
+
+.arbor-view.is-context-dim-mode .arbor-column.is-active-column {
+  --arbor-card-visibility: var(--arbor-current-column-visibility, 0);
+}
+
 .arbor-view.is-context-dim-mode .arbor-card {
-  opacity: 0.24;
+  opacity: calc(0.24 + 0.76 * var(--arbor-card-visibility, 0));
   filter: saturate(0.8);
 }
 
 .arbor-view.is-context-dim-mode .arbor-card.is-on-path {
-  opacity: 0.9;
+  opacity: calc(0.9 + 0.1 * var(--arbor-card-visibility, 0));
   filter: none;
   background: color-mix(in srgb, var(--background-secondary) 92%, black 8%);
   border-color: color-mix(in srgb, var(--interactive-accent) 18%, var(--background-modifier-border));
 }
 
 .arbor-view.is-context-dim-mode .arbor-card.is-selectable {
-  opacity: 0.84;
+  opacity: calc(0.84 + 0.16 * var(--arbor-card-visibility, 0));
   filter: none;
   background: color-mix(in srgb, var(--background-secondary) 92%, black 8%);
   border-color: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-modifier-border));
 }
 
 .arbor-view.is-context-dim-mode .arbor-card.is-muted {
-  opacity: 0.16;
+  opacity: calc(0.16 + 0.84 * var(--arbor-card-visibility, 0));
   filter: saturate(0.72);
 }
 
@@ -2547,6 +2555,15 @@
   min-width: 0;
 }
 
+.arbor-clean-export-layout {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.arbor-clean-export-layout > strong {
+  grid-column: 1 / -1;
+}
+
 .arbor-clean-export-group > strong {
   margin: 0 2px 2px;
   color: var(--text-muted);
@@ -2879,7 +2896,7 @@
   opacity: 0.85;
 }
 .arbor-view.is-compact .arbor-card.is-active { opacity: 1; }
-.arbor-view.is-compact.is-context-dim-mode .arbor-card.is-muted { opacity: 0.78; filter: none; }
+.arbor-view.is-compact.is-context-dim-mode .arbor-card.is-muted { opacity: calc(0.78 + 0.22 * var(--arbor-card-visibility, 0)); filter: none; }
 .arbor-view.is-compact .arbor-card-content { font-size: calc(16px * var(--bw-content-zoom)); overflow-wrap: anywhere; }
 .arbor-view.is-compact .arbor-card-content img { max-width: 100%; height: auto; }
 .arbor-view.is-compact .arbor-card-content pre,

@@ -4,6 +4,30 @@ import { ingestionHarness, loadIngestionView } from "./helpers/ingestionHarness"
 beforeAll(loadIngestionView);
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+it("marks the selected column and brightens cards live without replacing the active editor", async () => {
+  const h = await ingestionHarness("editor");
+  try {
+    const activeColumn = () => h.root.querySelector(".arbor-column.is-active-column");
+    expect(activeColumn()).toBe(h.card("first").closest(".arbor-column"));
+    expect(activeColumn()?.contains(h.card("second"))).toBe(true);
+    h.view.selectBlock("leaf", { focus: false, reveal: false });
+    await h.view.renderNow();
+    expect(activeColumn()).toBe(h.card("leaf").closest(".arbor-column"));
+    expect(h.root.querySelectorAll(".arbor-column.is-active-column")).toHaveLength(1);
+    h.view.editor.beginEditingBlock("leaf");
+    await h.view.renderNow();
+    const editor = h.card("leaf").querySelector("textarea");
+    expect(editor).not.toBeNull();
+    h.settings.currentColumnVisibility = 65;
+    h.settings.otherColumnsVisibility = 30;
+    h.view.refreshCardVisibility();
+    expect(h.root.style.getPropertyValue("--arbor-current-column-visibility")).toBe("0.65");
+    expect(h.root.style.getPropertyValue("--arbor-other-columns-visibility")).toBe("0.3");
+    expect(h.card("leaf").querySelector("textarea")).toBe(editor);
+    expect(h.writes).toHaveLength(0);
+  } finally { await h.view.onClose(); }
+});
+
 describe("active card height view policy", () => {
   it("does not steal focus from a settings control when height mode changes", async () => {
     const h = await ingestionHarness("editor");

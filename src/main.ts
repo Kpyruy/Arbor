@@ -12,7 +12,8 @@ import { buildAvailableMarkdownPath } from "./markdownPaths";
 import { buildAvailableTreeOverviewExportPath, TreeOverviewExportFormat } from "./treeOverviewExport";
 import { createEmptyTree } from "./model/tree";
 import { inspectManagedBranchDocumentText, resolveArborOpenTarget, resolveLoadingViewTarget, shouldRouteMarkdownOpenToLoadingView } from "./opening";
-import { ArborSettingTab, DEFAULT_SETTINGS, normalizeActiveCardHeightMode } from "./settings";
+import { ArborSettingTab, DEFAULT_SETTINGS, normalizeActiveCardHeightMode, normalizeCardVisibility } from "./settings";
+import type { CleanExportLayout } from "./storage/cleanExport";
 import { buildBranchDocument } from "./storage/document";
 import { normalizeMetadata } from "./storage/serializer";
 import { getReleaseNote, shouldShowReleaseNotice } from "./releaseNotice";
@@ -35,6 +36,7 @@ import { DraftRecoveryStore } from "./view/editor/DraftRecoveryStore";
 interface ArborPluginData {
   settings: ArborSettings;
   managedPaths: string[];
+  nestedCleanExportPaths?: string[];
   lastSeenReleaseVersion?: string;
 }
 
@@ -44,6 +46,7 @@ export default class ArborPlugin extends Plugin {
   private readonly ownWrites = new Map<string, number>();
   private readonly suppressedAutoOpen = new AutoOpenSuppression(1_000);
   private readonly managedNotePaths = new Set<string>();
+  private nestedCleanExportPaths = new Set<string>();
   private readonly explicitArborOpenPaths = new Map<string, number>();
   private lastSeenReleaseVersion: string | undefined;
   private themeStudioModal: ThemeStudioModal | null = null;
@@ -140,6 +143,8 @@ export default class ArborPlugin extends Plugin {
     this.settings.zoomLevel = clampZoomLevel(settings.zoomLevel, bounds);
     this.settings.overviewOrientation = normalizeOverviewOrientation(settings.overviewOrientation) ?? "horizontal";
     this.settings.activeCardHeightMode = normalizeActiveCardHeightMode(settings.activeCardHeightMode);
+    this.settings.currentColumnVisibility = normalizeCardVisibility(settings.currentColumnVisibility);
+    this.settings.otherColumnsVisibility = normalizeCardVisibility(settings.otherColumnsVisibility);
     this.settings.layoutDirection = resolveInitialLayoutDirection({
       hasStoredPluginData: !this.isFreshPluginInstall,
       savedDirection: this.getStoredLayoutDirection(raw),
@@ -148,6 +153,7 @@ export default class ArborPlugin extends Plugin {
     this.lastSeenReleaseVersion = payload.lastSeenReleaseVersion;
     this.managedNotePaths.clear();
     payload.managedPaths.forEach((path) => this.managedNotePaths.add(path));
+    this.nestedCleanExportPaths = new Set(payload.nestedCleanExportPaths);
   }
 
   async saveSettings(): Promise<void> {
@@ -677,14 +683,29 @@ export default class ArborPlugin extends Plugin {
     return file;
   }
 
-  async createCleanExportCopy(source: TFile, contents: string): Promise<TFile> {
+  getCleanExportLayout(source: TFile): CleanExportLayout {
+    return this.nestedCleanExportPaths.has(source.path) ? "nested" : "flat";
+  }
+
+  async createCleanExportCopy(source: TFile, contents: string, layout: CleanExportLayout): Promise<TFile> {
     const folderPath = source.parent?.path ?? "";
     const path = buildAvailableMarkdownPath(
       folderPath,
       `${source.basename} — export`,
       (candidate) => this.app.vault.getAbstractFileByPath(candidate) !== null
     );
-    return this.app.vault.create(path, contents);
+    const copy = await this.app.vault.create(path, contents);
+    if (this.app.vault.getAbstractFileByPath(source.path) === source && this.getCleanExportLayout(source) !== layout) {
+      if (layout === "nested") this.nestedCleanExportPaths.add(source.path);
+      else this.nestedCleanExportPaths.delete(source.path);
+      try {
+        await this.savePluginData();
+      } catch (error) {
+        console.error("[Arbor] Could not save clean export layout", error);
+        new Notice("Arbor created the clean copy, but could not save its layout preference.");
+      }
+    }
+    return copy;
   }
 
   async createTreeOverviewExport(
@@ -898,6 +919,9 @@ export default class ArborPlugin extends Plugin {
         managedPaths: Array.isArray(candidate.managedPaths)
           ? candidate.managedPaths.filter((item): item is string => typeof item === "string")
           : [],
+        nestedCleanExportPaths: Array.isArray(candidate.nestedCleanExportPaths)
+          ? candidate.nestedCleanExportPaths.filter((item): item is string => typeof item === "string" && item.endsWith(".md"))
+          : undefined,
         lastSeenReleaseVersion: typeof candidate.lastSeenReleaseVersion === "string"
           ? candidate.lastSeenReleaseVersion
           : undefined
@@ -928,6 +952,7 @@ export default class ArborPlugin extends Plugin {
     const payload: ArborPluginData = {
       settings: this.settings,
       managedPaths: [...this.managedNotePaths].sort((left, right) => left.localeCompare(right)),
+      nestedCleanExportPaths: this.nestedCleanExportPaths.size ? [...this.nestedCleanExportPaths].sort() : undefined,
       lastSeenReleaseVersion: this.lastSeenReleaseVersion
     };
     await this.saveData(payload);
@@ -1016,27 +1041,11 @@ export default class ArborPlugin extends Plugin {
   }
 
   private handleVaultDelete(file: TAbstractFile): void {
-    if (file instanceof TFile) {
-      this.forgetManagedNote(file.path);
-      return;
-    }
-
-    this.forgetManagedPathsUnder(file.path);
+    this.updateStoredPaths(file.path);
   }
 
   private handleVaultRename(file: TAbstractFile, oldPath: string): void {
-    if (file instanceof TFile) {
-      if (!this.managedNotePaths.has(oldPath)) {
-        return;
-      }
-
-      this.managedNotePaths.delete(oldPath);
-      this.managedNotePaths.add(file.path);
-      void this.savePluginData();
-      return;
-    }
-
-    this.moveManagedPathsUnder(oldPath, file.path);
+    this.updateStoredPaths(oldPath, file.path);
   }
 
   private handleFileMenu(menu: Menu, file: TAbstractFile, source: string): void {
@@ -1069,30 +1078,16 @@ export default class ArborPlugin extends Plugin {
     });
   }
 
-  private forgetManagedPathsUnder(folderPath: string): void {
-    const prefix = `${folderPath}/`;
+  private updateStoredPaths(oldPath: string, newPath?: string): void {
+    const prefix = `${oldPath}/`;
     let changed = false;
-    for (const path of [...this.managedNotePaths]) {
-      if (path === folderPath || path.startsWith(prefix)) {
-        this.managedNotePaths.delete(path);
-        changed = true;
-      }
-    }
-
-    if (changed) {
-      void this.savePluginData();
-    }
-  }
-
-  private moveManagedPathsUnder(oldFolderPath: string, newFolderPath: string): void {
-    const prefix = `${oldFolderPath}/`;
-    let changed = false;
-    for (const path of [...this.managedNotePaths]) {
-      if (path === oldFolderPath || path.startsWith(prefix)) {
-        this.managedNotePaths.delete(path);
-        const suffix = path.slice(oldFolderPath.length);
-        this.managedNotePaths.add(`${newFolderPath}${suffix}`);
-        changed = true;
+    for (const paths of [this.managedNotePaths, this.nestedCleanExportPaths]) {
+      for (const path of [...paths]) {
+        if (path === oldPath || path.startsWith(prefix)) {
+          paths.delete(path);
+          if (newPath !== undefined) paths.add(newPath + path.slice(oldPath.length));
+          changed = true;
+        }
       }
     }
 

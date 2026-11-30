@@ -196,9 +196,9 @@ export class ArborView extends FileView {
     getSession: () => this.editor.getSession(),
     clearBlurCommitTimer: () => this.clearBlurCommitTimer(),
     commitEditIfNeeded: () => this.commitEditIfNeeded(),
-    chooseClean: () => new CleanExportModal(this.app).waitForChoice(),
+    chooseClean: (source) => new CleanExportModal(this.app, this.plugin.getCleanExportLayout(source)).waitForChoice(),
     chooseTree: () => new TreeOverviewExportModal(this.app).waitForChoice(),
-    createCleanCopy: (source, contents) => this.plugin.createCleanExportCopy(source, contents),
+    createCleanCopy: (source, contents, layout) => this.plugin.createCleanExportCopy(source, contents, layout),
     openMarkdown: (file) => this.plugin.openFileInMarkdownView(this.app.workspace.getLeaf("tab"), file),
     createTreeExport: (source, format, contents) => this.plugin.createTreeOverviewExport(source, format, contents),
     snapshot: () => this.createOverviewExportSnapshot(),
@@ -1102,6 +1102,10 @@ export class ArborView extends FileView {
     this.pendingFocusBlockId = null;
     this.pendingScrollBlockId = this.state?.selectedBlockId ?? null;
     this.render();
+  }
+
+  refreshCardVisibility(): void {
+    this.shell.applyCardVisibility(this.contentEl);
   }
 
   async refreshView(): Promise<void> {

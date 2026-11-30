@@ -189,6 +189,8 @@ export interface ArborSettings {
   cardWidth: number;
   cardMinHeight: number;
   activeCardHeightMode: ArborActiveCardHeightMode;
+  currentColumnVisibility: number;
+  otherColumnsVisibility: number;
   horizontalSpacing: number;
   verticalSpacing: number;
   zoomLevel: number;

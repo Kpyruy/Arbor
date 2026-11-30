@@ -359,7 +359,16 @@ export class ViewShell {
       "--bw-zoom": `${settings.zoomLevel}`, "--bw-content-zoom": `${settings.zoomLevel}`,
       "--arbor-card-preview-max-height": `${CARD_PREVIEW_MAX_HEIGHT_PX}px`
     });
+    this.applyCardVisibility(root);
     this.syncZoomIndicator();
+  }
+
+  applyCardVisibility(root: HTMLElement): void {
+    const settings = this.port.read.getSettings();
+    root.setCssProps({
+      "--arbor-current-column-visibility": `${settings.currentColumnVisibility / 100}`,
+      "--arbor-other-columns-visibility": `${settings.otherColumnsVisibility / 100}`
+    });
   }
 
   applyViewClasses(root: HTMLElement): void {

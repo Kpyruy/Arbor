@@ -50,3 +50,37 @@ describe("active card height settings", () => {
     expect(saved.at(-1)).toMatchObject({ activeCardHeightMode: "bounded" });
   });
 });
+
+describe("inactive card visibility", () => {
+  it("normalizes persisted values while retaining the default visibility of older notes", async () => {
+    const m = modules();
+    const plugin = Object.create(m.ArborPlugin.prototype) as InstanceType<typeof m.ArborPlugin>;
+    Object.assign(plugin, { loadData: async () => ({ settings: { currentColumnVisibility: 118, otherColumnsVisibility: "80" } }), managedNotePaths: new Set() });
+    await plugin.loadSettings();
+    expect(plugin.settings.currentColumnVisibility).toBe(100);
+    expect(plugin.settings.otherColumnsVisibility).toBe(0);
+  });
+
+  it.each([false, true])("applies the two independent controls through a style-only refresh (mobile=%s)", async mobile => {
+    const m = modules(mobile);
+    const saved: unknown[] = [];
+    const applied: unknown[] = [];
+    const plugin = {
+      settings: { ...m.DEFAULT_SETTINGS },
+      saveSettings: async () => { saved.push({ ...plugin.settings }); },
+      getBranchViews: () => [{ refreshCardVisibility: () => applied.push({ ...plugin.settings }) }]
+    };
+    const tab = new m.ArborSettingTab({} as never, plugin as never);
+    expect(tab.getSettingDefinitions().filter(({ control }) =>
+      ["currentColumnVisibility", "otherColumnsVisibility"].includes(control.key)
+    ).map(({ control }) => control)).toEqual([
+      expect.objectContaining({ type: "slider", key: "currentColumnVisibility", min: 0, max: 100, defaultValue: 0 }),
+      expect.objectContaining({ type: "slider", key: "otherColumnsVisibility", min: 0, max: 100, defaultValue: 0 })
+    ]);
+    await tab.setControlValue("currentColumnVisibility", 70);
+    expect(applied.at(-1)).toMatchObject({ currentColumnVisibility: 70, otherColumnsVisibility: 0 });
+    await tab.setControlValue("otherColumnsVisibility", 25);
+    expect(applied.at(-1)).toMatchObject({ currentColumnVisibility: 70, otherColumnsVisibility: 25 });
+    expect(saved.at(-1)).toMatchObject({ currentColumnVisibility: 70, otherColumnsVisibility: 25 });
+  });
+});

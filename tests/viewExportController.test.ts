@@ -71,7 +71,7 @@ describe("ExportController", () => {
     port.getFile = () => source;
     port.getState = () => state;
     port.getSession = () => ({ blockId: "first", originalContent: "First", value: "Draft content", autofocus: false, origin: "card" });
-    port.chooseClean = async () => cleanOptions;
+    port.chooseClean = vi.fn(async () => ({ ...cleanOptions, layout: "nested" as const }));
     port.createCleanCopy = vi.fn<ExportPort["createCleanCopy"]>(async (_source, value) => {
       contents = value;
       return file("test — export.md");
@@ -79,9 +79,11 @@ describe("ExportController", () => {
 
     await new ExportController(port).exportCleanCopy();
 
-    expect(contents).toContain("Draft content");
+    expect(port.chooseClean).toHaveBeenCalledWith(source);
+    expect(contents).toContain("  - Draft content");
     expect(contents).not.toContain("First\n\n");
     expect(state.metadata).toEqual(original);
+    expect(port.createCleanCopy).toHaveBeenCalledWith(source, contents, "nested");
     expect(port.openMarkdown).toHaveBeenCalledWith(file("test — export.md"));
   });
 

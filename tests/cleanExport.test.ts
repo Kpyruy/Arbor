@@ -82,7 +82,8 @@ describe("clean Arbor exports", () => {
 
     expect(omitted).not.toContain("# Root");
     expect(omitted.indexOf("Child")).toBeLessThan(omitted.indexOf("# Next"));
-    expect(commented.indexOf('<!-- arbor:excluded id="root"')).toBeLessThan(commented.indexOf("Child"));
+    expect(commented.indexOf("<!--\n# Root")).toBeGreaterThanOrEqual(0);
+    expect(commented.indexOf("<!--\n# Root")).toBeLessThan(commented.indexOf("Child"));
     expect(commented).toContain("-->\nChild");
   });
 
@@ -98,6 +99,61 @@ describe("clean Arbor exports", () => {
 
     expect(output).toContain("Edited only in the export");
     expect(metadata.blocks.find((block) => block.id === "child")?.content).toBe("Child");
+  });
+
+  it("keeps explicit Flat byte-identical to the existing export", () => {
+    expect(buildCleanExportDocument(
+      "---\nauthor: Test\n---\n", metadataFixture(), createDefaultOutputState(),
+      { frontmatter: "keep", excluded: "omit", layout: "flat" }
+    )).toBe("---\nauthor: Test\n---\n> [!note] Introduction\n> Keep this prefix.\n\n# Root\n\nChild\n\n# Next");
+  });
+
+  it("exports a nested Markdown outline without flattening rich card content", () => {
+    const metadata = metadataFixture();
+    metadata.prefix = "Context";
+    metadata.blocks[0].content = "# Root\n\nParagraph with [[Scene]] and ![[asset.png]].\n\n1. A list\n   - A nested list\n\n```js\n  const n = 1;\n```";
+    const output = buildCleanExportDocument(
+      "---\nauthor: Test\n---\n", metadata, createDefaultOutputState(),
+      { frontmatter: "keep", excluded: "omit", layout: "nested" },
+      { blockId: "child", content: "Draft child\n\nSecond paragraph" }
+    );
+    expect(output).toBe([
+      "---", "author: Test", "---", "Context", "",
+      "- # Root", "", "  Paragraph with [[Scene]] and ![[asset.png]].", "",
+      "  1. A list", "     - A nested list", "",
+      "  ```js", "    const n = 1;", "  ```", "",
+      "  - Draft child", "", "    Second paragraph", "",
+      "- # Next"
+    ].join("\n"));
+    expect(metadata.blocks[1].content).toBe("Child");
+  });
+
+  it.each(["omit", "comment"] as const)("promotes visible descendants through hidden parents (%s)", (excluded) => {
+    const metadata = metadataFixture();
+    metadata.prefix = "";
+    metadata.blocks.push(
+      { id: "leaf", parentId: "child", order: 0, content: "Visible leaf", after: "" },
+      { id: "lifted-root", parentId: "next", order: 0, content: "Visible root", after: "" }
+    );
+    const profile = setBlockOnlyState(metadata, setBlockOnlyState(
+      metadata, { id: "draft", name: "Draft", rules: [] }, "child", "exclude"
+    ), "next", "exclude");
+    const output = buildCleanExportDocument("", metadata, outputState(profile.rules), {
+      frontmatter: "omit", excluded, layout: "nested"
+    });
+
+    expect(output).toBe(excluded === "omit"
+      ? "- # Root\n\n  - Visible leaf\n\n- Visible root"
+      : "- # Root\n\n  <!--\n  Child\n  -->\n\n  - Visible leaf\n\n    <!--\n    # Next\n    -->\n\n- Visible root");
+  });
+
+  it("keeps a card's continuation and children nested when the first line has leading spaces", () => {
+    const metadata = metadataFixture();
+    metadata.prefix = "";
+    metadata.blocks[0].content = "  Lead\n\nA paragraph";
+    expect(buildCleanExportDocument("", metadata, createDefaultOutputState(), {
+      frontmatter: "omit", excluded: "omit", layout: "nested"
+    })).toBe("- <!-- -->\n    Lead\n\n  A paragraph\n\n  - Child\n\n- # Next");
   });
 
   it("escapes arbitrary excluded Markdown into one valid HTML comment", () => {
