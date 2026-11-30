@@ -200,7 +200,7 @@ describe("overview arrow navigation", () => {
 
     expect(handler).toContain("this.handleDeleteShortcut(event)");
     expect(wrapper).toContain("this.documentController.applyMutation(label, mutate, autofocusSelection)");
-    expect(documentMutation).toContain("this.port.onMutationPrepared(autofocusSelection)");
+    expect(documentMutation).toContain("this.port.onMutationPrepared(autofocusSelection, before.selectedBlockId)");
     expect(mutation).toContain("this.overview.requestKeyboardFocusAfterMutation(");
     expect(mutation).toContain("this.presentationMode === \"overview\"");
     expect(source).toContain("clearPendingFocus: () => { this.pendingFocusBlockId = null; }");

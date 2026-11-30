@@ -4,13 +4,15 @@ import {
   buildLinearOrder,
   cloneMetadata,
   deleteBlockAndLiftChildren,
+  deleteSubtree,
   duplicateBlock,
   duplicateSubtree,
   ensureSelectedBlock,
   getPreferredChildBlock,
   moveBlockDown,
   moveBlockRight,
-  moveBlockToParentAtIndex
+  moveBlockToParentAtIndex,
+  resolveSelectionAfterRemoval
 } from "../src/model/tree";
 import { BranchTreeMetadata } from "../src/types";
 
@@ -81,6 +83,34 @@ describe("tree operations", () => {
     expect(roots).toEqual(["a", "b"]);
     const childrenOfA = metadata.blocks.filter((block) => block.parentId === "a").sort((l, r) => l.order - r.order).map((block) => block.id);
     expect(childrenOfA).toEqual(["a11", "a2"]);
+  });
+
+  it.each([["block", deleteBlockAndLiftChildren], ["subtree", deleteSubtree]] as const)(
+    "selects the surviving parent rather than a sibling or lifted child (%s)",
+    (_, remove) => {
+      expect(remove(sampleTree(), "a1").selectedBlockId).toBe("a");
+      expect(remove(sampleTree(), "a11").selectedBlockId).toBe("a1");
+    }
+  );
+
+  it.each([["block", deleteBlockAndLiftChildren], ["subtree", deleteSubtree]] as const)(
+    "falls back to the next root, previous root or empty selection (%s)",
+    (_, remove) => {
+      const { blocks } = sampleTree();
+      const roots = { version: 1 as const, prefix: "", blocks: blocks.slice(0, 2) };
+      expect(remove(roots, "a").selectedBlockId).toBe("b");
+      expect(remove(roots, "b").selectedBlockId).toBe("a");
+      expect(remove({ ...roots, blocks: roots.blocks.slice(0, 1) }, "a").selectedBlockId).toBeNull();
+    }
+  );
+
+  it("finds the nearest surviving ancestor when a batch also removed the parent", () => {
+    const before = sampleTree();
+    const after = deleteSubtree(before, "a1").metadata;
+    expect(resolveSelectionAfterRemoval(before, after, "a11")).toBe("a");
+    expect(resolveSelectionAfterRemoval(before, after, "missing")).toBe("a");
+    const oneRoot = { ...before, blocks: before.blocks.filter(block => block.id !== "b") };
+    expect(deleteBlockAndLiftChildren(oneRoot, "a").selectedBlockId).toBe("a1");
   });
 
   it("duplicates an entire subtree and preserves descendant structure", () => {

@@ -166,6 +166,21 @@ describe("View focus controls", () => {
     } finally { await h.view.onClose(); }
   });
 
+  it.each(["editor", "overview"] as const)("leaves a deleted focus root and selects its parent (%s)", async mode => {
+    const h = await ingestionHarness(mode);
+    h.win.matchMedia = () => ({ matches: true }) as MediaQueryList;
+    try {
+      h.view.buildBlockMenu("first").items.find(item => item.title === "Focus on branch")!.action();
+      await h.view.renderNow();
+      expect(h.root.querySelector(".arbor-branch-focus-exit")).not.toBeNull();
+      await h.view.deleteSelectedBlock();
+      await h.view.renderNow();
+      expect(h.card("root").classList.contains("is-active")).toBe(true);
+      expect(h.card("first")).toBeNull();
+      expect(h.root.querySelector(".arbor-branch-focus-exit")).toBeNull();
+    } finally { await h.view.onClose(); }
+  });
+
   it("does not let queued normal Overview centering override the active camera", async () => {
     const h = await ingestionHarness("overview");
     h.win.matchMedia = () => ({ matches: true }) as MediaQueryList;

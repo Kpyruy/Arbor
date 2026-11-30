@@ -199,8 +199,10 @@ describe("NavigationController", () => {
       fixture.settings.layoutDirection = direction;
       controller = fixture.controller;
       controller.handleOverviewKeyDown(keyEvent("Delete"));
-      expect(fixture.state.selectedBlockId).toBe("leaf");
+      expect(fixture.state.selectedBlockId).toBe("root");
       expect(getBlock(fixture.state.metadata, "leaf")?.parentId).toBe("root");
+      controller.handleOverviewKeyDown(keyEvent(child));
+      expect(fixture.state.selectedBlockId).toBe("leaf");
       controller.handleOverviewKeyDown(keyEvent(next));
       expect(fixture.state.selectedBlockId).toBe("second");
       controller.handleOverviewKeyDown(keyEvent(parent));

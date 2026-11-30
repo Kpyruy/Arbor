@@ -427,6 +427,25 @@ export function moveBlockRight(metadata: BranchTreeMetadata, blockId: BranchBloc
   return moveBlockToParentAtIndex(metadata, blockId, previousSibling.id, getChildren(metadata, previousSibling.id).length);
 }
 
+export function resolveSelectionAfterRemoval(
+  before: BranchTreeMetadata,
+  after: BranchTreeMetadata,
+  removedId: BranchBlockId
+): BranchBlockId | null {
+  const removed = getBlock(before, removedId);
+  if (!removed) return ensureSelectedBlock(after, null);
+
+  let parent = getParentBlock(before, removedId);
+  while (parent) {
+    if (getBlock(after, parent.id)) return parent.id;
+    parent = getParentBlock(before, parent.id);
+  }
+
+  const siblings = getRootBlocks(after);
+  const root = getActivePath(before, removedId)[0];
+  return siblings[Math.min(root?.order ?? removed.order, siblings.length - 1)]?.id ?? null;
+}
+
 export function deleteBlockAndLiftChildren(
   metadata: BranchTreeMetadata,
   blockId: BranchBlockId
@@ -454,8 +473,7 @@ export function deleteBlockAndLiftChildren(
   next.blocks = next.blocks.filter((candidate) => candidate.id !== blockId);
   reindexSiblingOrders(next, parentId);
 
-  const selectedBlockId = merged[Math.min(block.order, merged.length - 1)]?.id ?? ensureSelectedBlock(next, null);
-  return { metadata: next, selectedBlockId };
+  return { metadata: next, selectedBlockId: resolveSelectionAfterRemoval(metadata, next, blockId) };
 }
 
 export function deleteSubtree(
@@ -474,8 +492,7 @@ export function deleteSubtree(
   previousSiblings.forEach((block, index) => {
     block.order = index;
   });
-  const selectedBlockId = previousSiblings[target.order]?.id ?? previousSiblings[target.order - 1]?.id ?? ensureSelectedBlock(next, target.parentId);
-  return { metadata: next, selectedBlockId };
+  return { metadata: next, selectedBlockId: resolveSelectionAfterRemoval(metadata, next, blockId) };
 }
 
 export function duplicateBlock(

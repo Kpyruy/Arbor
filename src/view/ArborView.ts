@@ -365,11 +365,12 @@ export class ArborView extends FileView {
       commitEditIfNeeded: () => this.commitEditIfNeeded(),
       clearEditingSession: () => this.editor.reset(),
       beforeOverviewEditSave: () => this.preserveOverviewViewportPosition(),
-      onMutationPrepared: (autofocusSelection) => this.prepareDocumentMutation(autofocusSelection),
+      onMutationPrepared: (autofocusSelection, previousSelection) => this.prepareDocumentMutation(autofocusSelection, previousSelection),
       onSelectionRestored: () => {
         const selectedBlockId = this.state?.selectedBlockId ?? null;
         this.pendingFocusBlockId = selectedBlockId;
         this.pendingScrollBlockId = selectedBlockId;
+        if (this.presentationMode === "overview" && selectedBlockId) this.overview.requestRevealOnNextRender();
       },
       onEditedBlockSaved: (session) => {
         this.pendingFocusBlockId = session.blockId;
@@ -2293,11 +2294,15 @@ export class ArborView extends FileView {
     await this.documentController.applyMutation(label, mutate, autofocusSelection);
   }
 
-  private prepareDocumentMutation(autofocusSelection: boolean): void {
+  private prepareDocumentMutation(autofocusSelection: boolean, previousSelection?: BranchBlockId | null): void {
     const state = this.state;
     if (!state) return;
     this.pendingFocusBlockId = state.selectedBlockId;
     this.pendingScrollBlockId = state.selectedBlockId;
+    if (this.presentationMode === "overview" && state.selectedBlockId
+      && previousSelection && !getBlock(state.metadata, previousSelection)) {
+      this.overview.requestRevealOnNextRender();
+    }
     this.overview.requestKeyboardFocusAfterMutation(
       this.presentationMode === "overview" &&
       this.overview.getElements().viewport?.contains(this.contentEl.ownerDocument.activeElement) === true

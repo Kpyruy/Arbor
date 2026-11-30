@@ -7,7 +7,7 @@ import { normalizeOverviewOrientation } from "../../overviewOrientation";
 import { loadImportedBranchDocument } from "../../storage/reconcile";
 import { StorageAmbiguityError } from "../../storage/sourceMap";
 import { linearizeTree, normalizeMetadata } from "../../storage/serializer";
-import type { ArborOutputProfile, ArborOutputState, BranchHistoryEntry, BranchTreeMetadata, BranchTreeMutationResult, ImportedBranchDocument, ArborOverviewOrientation } from "../../types";
+import type { ArborOutputProfile, ArborOutputState, BranchBlockId, BranchHistoryEntry, BranchTreeMetadata, BranchTreeMutationResult, ImportedBranchDocument, ArborOverviewOrientation } from "../../types";
 import { deepClone } from "../../utils";
 import type { EditingSession, LoadedFileIdentity, LoadedFileState } from "./viewTypes";
 
@@ -20,7 +20,7 @@ export interface DocumentPort {
   commitEditIfNeeded(): Promise<void>;
   clearEditingSession(): void;
   beforeOverviewEditSave(): void;
-  onMutationPrepared(autofocusSelection: boolean): void;
+  onMutationPrepared(autofocusSelection: boolean, previousSelection?: BranchBlockId | null): void;
   onSelectionRestored(): void;
   onEditedBlockSaved(session: EditingSession): void;
   onProfileActivated(): void;
@@ -290,7 +290,7 @@ export class DocumentController {
       candidate.selectedBlockId = ensureSelectedBlock(candidate.metadata, result.selectedBlockId);
       if (!await this.writeCandidate(lifetime, candidate)) return;
       this.history.push(label, before.metadata, before.outputState, before.selectedBlockId);
-      this.port.onMutationPrepared(autofocusSelection);
+      this.port.onMutationPrepared(autofocusSelection, before.selectedBlockId);
       this.port.requestRender();
     }, undefined);
   }

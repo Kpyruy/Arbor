@@ -596,6 +596,37 @@ describe("DocumentController", () => {
     expect(fixture.order).not.toContain("prepared:false");
   });
 
+  it("publishes the deletion fallback only after persistence and restores it on redo", async () => {
+    const fixture = createFixturePort();
+    const controller = new DocumentController(fixture.port);
+    controller.replaceLoadedState(fixtureLoaded());
+    controller.setSelection("first");
+
+    await controller.applyMutation("Delete block", metadata => deleteBlockAndLiftChildren(metadata, "first"));
+    expect(controller.getState()?.selectedBlockId).toBe("root");
+    expect(fixture.order).toEqual(["commit", "persist", "mark", "remember", "prepared:false", "render"]);
+    await controller.undo();
+    expect(controller.getState()?.selectedBlockId).toBe("first");
+    await controller.redo();
+    expect(controller.getState()?.selectedBlockId).toBe("root");
+  });
+
+  it("does not publish deletion or camera work on a failed save", async () => {
+    const fixture = createFixturePort();
+    const controller = new DocumentController(fixture.port);
+    controller.replaceLoadedState(fixtureLoaded());
+    controller.setSelection("first");
+    fixture.setProcess(async () => { throw new Error("Write refused"); });
+
+    await expect(controller.applyMutation("Delete subtree", metadata => deleteSubtree(metadata, "first")))
+      .rejects.toThrow("Write refused");
+    expect(controller.getState()?.selectedBlockId).toBe("first");
+    expect(controller.getState()?.metadata.blocks.some(block => block.id === "first")).toBe(true);
+    expect(fixture.order).toEqual(["commit"]);
+    await controller.undo();
+    expect(fixture.order).toEqual(["commit"]);
+  });
+
   it("keeps navigation selection assignments direct, including null", () => {
     const controller = new DocumentController(createFixturePort().port);
     controller.replaceLoadedState(fixtureLoaded());
