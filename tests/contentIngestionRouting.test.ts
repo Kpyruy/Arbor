@@ -716,25 +716,76 @@ describe("content ingestion through production view/controller DOM routes", () =
       test.card("second").getBoundingClientRect = () => new test.win.DOMRect(80, 200, 200, 80);
       const data = test.transfer();
       test.card("first").dispatchEvent(Object.assign(test.event("dragstart", data), { clientX: 120, clientY: 115 }));
-      const preview = test.root.querySelector(".arbor-drag-preview");
+      const preview = test.root.querySelector<HTMLElement>(".arbor-drag-preview");
       expect(preview?.hasAttribute("inert")).toBe(true);
       expect(preview?.querySelectorAll(".arbor-drag-stack-layer")).toHaveLength(1);
       expect(test.card("leaf").classList.contains("is-drag-source")).toBe(true);
-      expect(animate).toHaveBeenCalledOnce();
+      expect(animate).not.toHaveBeenCalled();
       test.card("second").dispatchEvent(Object.assign(test.event("dragover", data), { clientX: 180, clientY: 240 }));
+      await test.settle();
+      expect(preview?.classList.contains("is-gathering")).toBe(true);
+      expect(preview?.style.getPropertyValue("--arbor-drag-preview-x")).toBe("140px");
+      expect(preview?.querySelector<HTMLElement>(".arbor-drag-stack-layer")?.style.getPropertyValue("--arbor-layer-from-x")).toBe("305px");
       test.card("second").dispatchEvent(test.event("drop", data));
       await saving.promise;
       await test.view.renderNow();
-      expect(animate).toHaveBeenCalledOnce();
+      expect(animate).not.toHaveBeenCalled();
       allowSave.resolve();
       await test.settle();
       await test.view.renderNow();
       expect(test.writes).toHaveLength(1);
       expect(animate.mock.calls.length).toBeGreaterThan(1);
-      expect(animate.mock.contexts.slice(1)).toContain(test.card("first"));
+      expect(animate.mock.contexts).toContain(test.card("first"));
       expect(test.root.querySelector(".arbor-drag-preview")).toBeNull();
       expect(test.card("leaf").classList.contains("is-drag-source")).toBe(false);
     } finally { allowSave.resolve(); await test.view.onClose(); }
+  });
+
+  it("marks the whole subtree and starts each replica at its own position in Overview", async () => {
+    const test = await ingestionHarness("overview");
+    try {
+      test.win.matchMedia = () => ({ matches: false }) as MediaQueryList;
+      const state = test.view.documentController.getState()!;
+      state.metadata.blocks.push(
+        { id: "fourth", parentId: "root", order: 2, content: "Fourth", after: "" },
+        { id: "offscreen", parentId: "root", order: 3, content: "Offscreen", after: "" }
+      );
+      await test.view.renderNow();
+      const ids = ["first", "leaf", "second", "fourth"];
+      test.card("root").getBoundingClientRect = () => new test.win.DOMRect(80, 90, 200, 80);
+      ids.forEach((id, index) => {
+        test.card(id).getBoundingClientRect = () => new test.win.DOMRect(306 + index * 100, 110 + index * 90, 200, 65);
+      });
+      await test.settle();
+      test.card("root").dispatchEvent(Object.assign(test.event("dragstart"), { clientX: 120, clientY: 115 }));
+      const layers = Array.from(test.root.querySelectorAll<HTMLElement>(".arbor-drag-stack-layer")).reverse();
+      expect(ids.every(id => test.card(id).classList.contains("is-drag-source"))).toBe(true);
+      expect(test.card("offscreen").classList.contains("is-drag-source")).toBe(true);
+      expect(layers.map(el => el.style.getPropertyValue("--arbor-layer-from-x"))).toEqual(["306px", "406px", "506px", "606px"]);
+      expect(layers.map(el => el.style.getPropertyValue("--arbor-layer-from-y"))).toEqual(["110px", "200px", "290px", "380px"]);
+      await test.view.renderNow();
+      expect(ids.every(id => test.card(id).classList.contains("is-drag-source"))).toBe(true);
+      test.win.document.dispatchEvent(new test.win.KeyboardEvent("keydown", { key: "Escape" }));
+      expect(ids.some(id => test.card(id).classList.contains("is-drag-source"))).toBe(false);
+    } finally { await test.view.onClose(); }
+  });
+
+  it("moves the Branch Editor preview on source drag without a target dragover", async () => {
+    const test = await ingestionHarness();
+    try {
+      const source = test.card("first");
+      source.getBoundingClientRect = () => new test.win.DOMRect(80, 90, 200, 80);
+      const data = test.transfer();
+      source.dispatchEvent(Object.assign(test.event("dragstart", data), { clientX: 120, clientY: 115 }));
+      source.dispatchEvent(Object.assign(test.event("drag", data), { clientX: 220, clientY: 165 }));
+      await test.settle();
+      const preview = test.root.querySelector<HTMLElement>(".arbor-drag-preview");
+      expect(preview?.style.getPropertyValue("--arbor-drag-preview-x")).toBe("180px");
+      expect(preview?.style.getPropertyValue("--arbor-drag-preview-y")).toBe("140px");
+      source.dispatchEvent(Object.assign(test.event("drag", data), { clientX: 0, clientY: 0 }));
+      await test.settle();
+      expect(preview?.style.getPropertyValue("--arbor-drag-preview-x")).toBe("180px");
+    } finally { await test.view.onClose(); }
   });
 
   it("keeps a still branch stack under reduced motion and a single preview for leaf drags", async () => {
@@ -742,6 +793,7 @@ describe("content ingestion through production view/controller DOM routes", () =
     const animate = vi.fn();
     Object.defineProperty(test.win.HTMLElement.prototype, "animate", { configurable: true, value: animate });
     test.win.matchMedia = () => ({ matches: true }) as MediaQueryList;
+    test.card("leaf").getBoundingClientRect = () => new test.win.DOMRect(306, 110, 200, 65);
     try {
       for (const [id, layers] of [["leaf", 0], ["first", 1]] as const) {
         test.card(id).dispatchEvent(test.event("dragstart"));
@@ -770,7 +822,7 @@ describe("content ingestion through production view/controller DOM routes", () =
       target.dispatchEvent(test.event("drop", data));
       await test.settle();
       await test.view.renderNow();
-      expect(animate).toHaveBeenCalledOnce();
+      expect(animate).not.toHaveBeenCalled();
       expect(test.root.querySelector(".arbor-drag-preview")).toBeNull();
       expect(test.view.documentController.getState()?.metadata.blocks.find(block => block.id === "first")?.parentId).toBe("root");
     } finally { await test.view.onClose(); }

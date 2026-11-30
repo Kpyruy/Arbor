@@ -2172,19 +2172,23 @@
 
 .arbor-view .arbor-drag-preview {
   position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.arbor-drag-preview-head {
+  position: absolute;
   top: 0;
   left: 0;
   transform-origin: top left;
   width: var(--arbor-drag-preview-width, auto);
-  z-index: 5;
-  margin: 0;
-  pointer-events: none;
   transform: translate3d(var(--arbor-drag-preview-x, 0px), var(--arbor-drag-preview-y, 0px), 0) scale(var(--arbor-drag-preview-scale, 1));
-  transition: transform 72ms linear;
+  transition: transform 55ms ease-out;
   will-change: transform;
 }
 
-.arbor-view .arbor-drag-preview > :is(.arbor-card, .arbor-overview-card).arbor-drag-preview-front {
+.arbor-view .arbor-drag-preview-head > :is(.arbor-card, .arbor-overview-card).arbor-drag-preview-front {
   position: relative;
   inset: auto;
   width: 100%;
@@ -2198,16 +2202,40 @@
 
 .arbor-drag-stack-layer {
   position: absolute;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: var(--arbor-layer-width);
+  height: var(--arbor-layer-height);
   box-sizing: border-box;
+  padding: 8px 11px;
+  overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--arbor-block-color, var(--interactive-accent)) 45%, var(--background-modifier-border));
   border-radius: 10px;
   background: color-mix(in srgb, var(--background-secondary) 90%, var(--arbor-block-color, var(--interactive-accent)));
-  transform: var(--arbor-stack-transform);
+  transform-origin: top left;
+  transform: translate3d(var(--arbor-layer-from-x), var(--arbor-layer-from-y), 0);
+  transition: transform var(--arbor-layer-duration) cubic-bezier(.2, .7, .25, 1);
 }
 
+.arbor-drag-preview.is-gathering .arbor-drag-stack-layer {
+  transform: translate3d(calc(var(--arbor-drag-preview-x) + var(--arbor-layer-offset-x)),
+    calc(var(--arbor-drag-preview-y) + var(--arbor-layer-offset-y)), 0)
+    scale(var(--arbor-layer-scale-x), var(--arbor-layer-scale-y));
+}
+
+.arbor-drag-stack-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-semibold);
+  transition: opacity 210ms ease-out;
+}
+
+.arbor-drag-preview.is-gathering .arbor-drag-stack-title { opacity: 0; }
+
 @media (prefers-reduced-motion: reduce) {
-  .arbor-view .arbor-drag-preview { transition: none; }
+  .arbor-drag-preview-head, .arbor-drag-stack-layer, .arbor-drag-stack-title { transition: none; }
 }
 
 .arbor-drag-preview .arbor-card-content {

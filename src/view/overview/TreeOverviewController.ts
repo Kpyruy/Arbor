@@ -13,6 +13,7 @@ import type { BranchViewContext, EditingSession, EditorPort, MarkdownPort, Overv
 export interface TreeOverviewPort {
   cardDrag?: {
     enabled(): boolean;
+    isSource(id: BranchBlockId): boolean;
     start(event: DragEvent): void;
     over(event: DragEvent, axis: "x" | "y", reverse: boolean): void;
     drop(event: DragEvent): void;
@@ -219,6 +220,7 @@ export class TreeOverviewController {
       this.port.editor.resizeEditor(editor);
     });
     cardsById.forEach((card, blockId) => {
+      card.toggleClass("is-drag-source", this.port.cardDrag?.isSource(blockId) ?? false);
       measuredHeights.set(blockId, orientation === "horizontal" ? card.scrollHeight : Math.max(card.offsetHeight, card.scrollHeight));
       card.removeClass("is-measuring");
     });

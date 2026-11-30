@@ -382,7 +382,7 @@ export class BranchRenderer {
       card.addClass("is-muted");
     }
 
-    if (this.port.getDragState()?.draggedBlockId === block.id) {
+    if (this.port.getDragState()?.branchIds.has(block.id)) {
       card.addClass("is-drag-source");
     }
 

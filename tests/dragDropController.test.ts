@@ -154,16 +154,20 @@ describe("DragDropController", () => {
     const removeEventListener = vi.fn();
     const document = { addEventListener, removeEventListener } as unknown as Document;
     const removeStageClass = vi.fn();
+    const addSourceListener = vi.fn();
+    const removeSourceListener = vi.fn();
     const stage = {
       addClass: vi.fn(),
       removeClass: removeStageClass,
-      createDiv: () => ({ setCssProps: vi.fn(), createDiv: () => ({ setCssProps: vi.fn() }), appendChild: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }), remove: vi.fn() }),
+      createDiv: () => ({ setCssProps: vi.fn(), createDiv: () => ({ appendChild: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }) }), remove: vi.fn() }),
       querySelectorAll: () => [],
       getBoundingClientRect: () => ({ left: 0, top: 0 })
     } as unknown as HTMLElement;
     const card = {
       dataset: { blockId: "first", columnKey: "depth-1", blockIndex: "0" },
       addClass: vi.fn(),
+      addEventListener: addSourceListener,
+      removeEventListener: removeSourceListener,
       cloneNode: () => ({
         removeAttribute: vi.fn(),
         classList: { remove: vi.fn(), add: vi.fn() },
@@ -189,6 +193,7 @@ describe("DragDropController", () => {
     ) => {
       expect(controller.getDragState()).toBeNull();
       expect(removeStageClass).toHaveBeenCalledWith("is-dragging");
+      expect(removeSourceListener).toHaveBeenCalledWith("drag", addSourceListener.mock.calls[0][1]);
       mutate(state.metadata);
     });
     controller = new DragDropController({

@@ -672,6 +672,7 @@ export class ArborView extends FileView {
     this.overview = new TreeOverviewController({
       cardDrag: {
         enabled: () => this.plugin.settings.dragAndDrop && !this.usesTouchControls,
+        isSource: id => this.dragDropController.getDragState()?.branchIds.has(id) ?? false,
         start: event => this.dragDropController.handleCardDragStart(event),
         over: (event, axis, reverse) => this.dragDropController.handleCardDragOver(event, axis, reverse),
         drop: event => runAsyncAction(this.dragDropController.handleCardDrop(event), error => this.reportActionError(error)),
