@@ -424,6 +424,12 @@ export class TreeOverviewController {
     this.shouldRevealOverviewOnNextRender = true;
   }
 
+  clearPendingSelectionScroll(): void {
+    this.shouldCenterOverviewOnNextRender = false;
+    this.shouldRevealOverviewOnNextRender = false;
+    this.shouldRestoreOverviewKeyboardFocusAfterMutation = false;
+  }
+
   requestKeyboardFocusAfterMutation(requested = true): void {
     this.shouldRestoreOverviewKeyboardFocusAfterMutation = requested;
   }

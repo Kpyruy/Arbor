@@ -18,6 +18,7 @@ import { ViewWorkScope } from "../runtime/ViewWorkScope";
 import { OutputProfileLabel } from "./OutputProfileLabel";
 import { MobileViewportController } from "./MobileViewportController";
 import { mobileViewportHeight } from "./mobileViewportGeometry";
+import type { HistoryDirection } from "../navigation/NavigationHistory";
 
 export interface ShellElements {
   readonly root: HTMLElement;
@@ -72,6 +73,7 @@ export interface ShellPort {
   getLastScroll(): { left: number; top: number };
   onScroll(position: { left: number; top: number }): void;
   bindBranchViewport(element: HTMLElement): () => void;
+  history?: { canGo(direction: HistoryDirection): boolean; go(direction: HistoryDirection): void };
   toolbar: ToolbarActions;
   dock: DockActions;
   onCompactChange(compact: boolean): void;
@@ -127,6 +129,17 @@ export class ViewShell {
     this.applyViewClasses(this.contentEl);
 
     const frameEl = this.contentEl.createDiv({ cls: "arbor-frame" });
+    if (this.port.history) {
+      const history = frameEl.createDiv({ cls: "arbor-navigation-history", attr: { role: "group", "aria-label": "Block navigation history" } });
+      for (const [direction, icon, label] of [["back", "arrow-left", "Back"], ["forward", "arrow-right", "Forward"]] as const) {
+        const button = history.createEl("button", {
+          attr: { type: "button", "data-history-direction": direction, "aria-label": label, "data-arbor-history-label": label }
+        });
+        setIcon(button, icon);
+        button.addEventListener("pointerdown", event => event.preventDefault());
+        button.addEventListener("click", () => this.port.history?.go(direction));
+      }
+    }
     const breadcrumbsEl = frameEl.createDiv({ cls: "arbor-breadcrumbs" });
     const breadcrumbExitLayerEl = frameEl.createDiv({ cls: "arbor-breadcrumb-exit-layer" });
     const zoomIndicatorEl = frameEl.createEl("button", {
@@ -220,6 +233,7 @@ export class ViewShell {
       viewMenuButtonEl
     };
     this.syncZoomIndicator();
+    this.syncNavigationHistory();
   }
 
   syncTouchDock(): void {
@@ -455,6 +469,16 @@ export class ViewShell {
     const active = this.port.isActiveZoom?.() ?? false;
     button.setAttr("aria-label", active ? "Stop active zoom and reset to 100%" : "Reset zoom to 100%");
     button.title = active ? "Stop active zoom and reset to 100%." : isDefaultZoom ? "Zoom 100%. Ctrl/Cmd + wheel to zoom." : "Click to reset zoom to 100%. Ctrl/Cmd + wheel to zoom.";
+  }
+
+  syncNavigationHistory(): void {
+    const history = this.elements.frameEl?.querySelector<HTMLElement>(".arbor-navigation-history");
+    if (!history) return;
+    history.hidden = this.port.read.getMode() === "output";
+    for (const direction of ["back", "forward"] as const) {
+      const button = history.querySelector<HTMLButtonElement>(`[data-history-direction="${direction}"]`);
+      if (button) button.disabled = !this.port.history?.canGo(direction);
+    }
   }
 
   private emptyElements(): ShellElements {

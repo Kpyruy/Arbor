@@ -437,7 +437,7 @@ describe("ArborView load lifecycle", () => {
       syncViewportEdgeFades: () => undefined,
       syncBreadcrumbs: () => undefined,
       syncBanner: () => undefined,
-      shell: { showMode: () => undefined, isCompact: () => false, getElements: () => ({ frameEl: null }) },
+      shell: { showMode: () => undefined, syncNavigationHistory: () => undefined, isCompact: () => false, getElements: () => ({ frameEl: null }) },
       activeZoom: { schedule: () => undefined, isEnabled: () => false },
       search: { getQuery: () => "", syncSearchOverlay: () => undefined },
       overview: { invalidate: () => undefined, hide: () => undefined },

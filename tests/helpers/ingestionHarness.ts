@@ -196,7 +196,7 @@ export async function ingestionHarness(mode: "editor" | "overview" = "editor", o
   };
   const files = new Map<string, NonNullable<ArborView["file"]>>();
   const plugin = {
-    settings, markOwnWrite() {}, rememberManagedNote() {},
+    settings, markOwnWrite() {}, rememberManagedNote() {}, consumeExplicitArborOpen: () => false,
     getArborThemeVariables: () => ({}), getThemeVariables: () => ({}),
     getEffectiveThemeState: () => ({ activeThemeId: "automatic", customThemes: [] }),
     draftRecoveryStore: undefined

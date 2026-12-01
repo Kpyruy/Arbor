@@ -116,6 +116,7 @@ async function fixture() {
   const rebuildEffects: string[] = [];
   const store = new runtime.DraftRecoveryStore();
   const view = Object.create(runtime.ArborView.prototype) as RecoveryView;
+  Object.assign(view, { navigationHistory: { interrupt() {}, reset() {} } });
   const port: DocumentPort = {
     getFile: () => file, cachedRead: async target => disk.get(target.path)!,
     process: async (target, transform) => { const contents = transform(disk.get(target.path)!); disk.set(target.path, contents); writes.push(target.path); return contents; },

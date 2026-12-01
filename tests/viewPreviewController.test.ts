@@ -49,7 +49,8 @@ describe("view preview controllers", () => {
     expect(facade).toContain("private readonly output: OutputPreviewController;");
     expect(facade).toContain("private readonly preview: LinearPreviewController;");
     expect(facade).toContain("private readonly search: SearchController;");
-    expect(sourceMethod("src/view/ArborView.ts", "ArborView", "render")).toContain("this.output.invalidate();");
+    expect(sourceMethod("src/view/ArborView.ts", "ArborView", "render")).toContain("this.invalidateRender();");
+    expect(sourceMethod("src/view/ArborView.ts", "ArborView", "invalidateRender")).toContain("this.output.invalidate();");
     expect(facade).not.toContain("private async syncOutputPreview");
     expect(facade).not.toContain("private async syncPreview");
     expect(facade).not.toContain("private syncSearchOverlay");

@@ -91,6 +91,9 @@ import { createOverviewSnapshot } from "./export/overviewSnapshot";
 import { BlockEditorController } from "./editor/BlockEditorController";
 import { EditorAttachments, isImageAttachment } from "./editor/EditorAttachments";
 import { NavigationController } from "./navigation/NavigationController";
+import { NavigationHistoryController } from "./navigation/NavigationHistoryController";
+import type { HistoryDirection, NavigationCheckpoint } from "./navigation/NavigationHistory";
+import { captureViewCamera, restoreViewCamera } from "./interaction/ViewCameraState";
 import { CardLinkController } from "./navigation/CardLinkController";
 import { HeadingLinkController } from "./navigation/HeadingLinkController";
 import { LocalHeadingLinks, readHeadingLinker, readHeadingLinkerObserver, type HeadingProviderSnapshot } from "./navigation/LocalHeadingLinks";
@@ -138,6 +141,7 @@ export class ArborView extends FileView {
   private readonly ingestionRouting: ContentIngestionRouting;
   private readonly attachments: EditorAttachments;
   private readonly navigationController: NavigationController;
+  private readonly navigationHistory: NavigationHistoryController;
   private readonly cardLinks: CardLinkController;
   private readonly headingLinks: HeadingLinkController;
   private readonly localHeadingLinks: LocalHeadingLinks;
@@ -464,9 +468,20 @@ export class ArborView extends FileView {
       reportError: error => this.reportActionError(error)
     }, this.ingestion, nativeDrag);
     this.localHeadingLinks = new LocalHeadingLinks((path) => this.getLocalHeadingProvider(path));
+    this.navigationHistory = new NavigationHistoryController({
+      capture: () => this.captureNavigationCheckpoint(),
+      exists: id => Boolean(this.state && getBlock(this.state.metadata, id)),
+      save: () => this.commitEditIfNeeded(),
+      visit: id => {
+        this.selectBlock(id, { focus: true, reveal: true }, true);
+        return this.state?.selectedBlockId === id;
+      },
+      restore: (checkpoint, current) => this.restoreNavigationCheckpoint(checkpoint, current),
+      changed: () => this.shell?.syncNavigationHistory()
+    });
     const selectLinkTarget = (blockId: string): boolean => {
       if (!this.state || !getBlock(this.state.metadata, blockId)) return false;
-      this.selectBlock(blockId, { focus: true, reveal: true });
+      this.visitNavigationTarget(blockId);
       return true;
     };
     this.headingLinks = new HeadingLinkController({
@@ -745,7 +760,7 @@ export class ArborView extends FileView {
         this.state.metadata, this.state.selectedBlockId, this.state.outputState,
         this.search.getQuery(), this.plugin.settings
       ) : null,
-      selectBlock: (id, options) => this.selectBlock(id, options),
+      selectBlock: id => this.visitNavigationTarget(id),
       handleSearchShortcut: (event) => this.navigationController.handleSearchShortcut(event),
       requestRender: () => this.render()
     });
@@ -770,6 +785,10 @@ export class ArborView extends FileView {
         this.syncViewportEdgeFades();
       },
       bindBranchViewport: (element) => this.bindBranchViewport(element),
+      history: {
+        canGo: direction => this.navigationHistory.canGo(direction),
+        go: direction => this.goNavigationHistory(direction)
+      },
       toolbar: {
         resetZoom: () => this.resetViewFromZoomIndicator(),
         openMarkdown: () => this.openCurrentFileInMarkdown(),
@@ -808,7 +827,7 @@ export class ArborView extends FileView {
     });
     this.breadcrumbs = new BreadcrumbsController(
       { getState: () => this.getNavigationState(), getSettings: () => this.getViewSettings(), getMode: () => this.presentationMode, getFilePath: () => this.file?.path ?? "" },
-      { selectBlock: (id, options) => this.selectBlock(id, options) },
+      { selectBlock: id => this.visitNavigationTarget(id) },
       () => ({ frame: this.frameEl, breadcrumbs: this.breadcrumbsEl, exitLayer: this.breadcrumbExitLayerEl }),
       () => this.file?.basename ?? ""
     );
@@ -1283,6 +1302,7 @@ export class ArborView extends FileView {
 
   private beginLoad(): number {
     const generation = ++this.loadGeneration;
+    this.navigationHistory?.reset();
     this.documentController.invalidateLoad();
     this.overview.invalidate();
     if (this.loadingState) {
@@ -1293,6 +1313,7 @@ export class ArborView extends FileView {
   }
 
   private invalidatePendingLoads(): void {
+    this.navigationHistory?.reset();
     this.ingestion?.cancelPending();
     this.ingestionRouting?.clearGesture();
     this.loadGeneration += 1;
@@ -1477,6 +1498,7 @@ export class ArborView extends FileView {
   }
 
   openTreeOverview(): void {
+    this.navigationHistory.interrupt();
     const loadedFileIdentity = this.documentController.getLoadedFileIdentity();
     runAsyncAction(this.commitEditIfNeeded().then(() => {
       if (!this.isSameLoadedFile(loadedFileIdentity)) return;
@@ -1490,6 +1512,7 @@ export class ArborView extends FileView {
   }
 
   closeTreeOverview(): void {
+    this.navigationHistory.interrupt();
     const loadedFileIdentity = this.documentController.getLoadedFileIdentity();
     runAsyncAction(this.commitEditIfNeeded().then(() => {
       if (!this.isSameLoadedFile(loadedFileIdentity)) return;
@@ -1502,6 +1525,7 @@ export class ArborView extends FileView {
   }
 
   openOutputPreview(): void {
+    this.navigationHistory.interrupt();
     this.activeZoom.disable();
     this.dragDropController.reset();
     this.ingestion.cancelPending();
@@ -1517,7 +1541,8 @@ export class ArborView extends FileView {
     this.render();
   }
 
-  selectBlock(blockId: BranchBlockId | null, options?: { focus?: boolean; reveal?: boolean }): void {
+  selectBlock(blockId: BranchBlockId | null, options?: { focus?: boolean; reveal?: boolean }, fromHistory = false): void {
+    if (!fromHistory) this.navigationHistory?.interrupt();
     this.headingLinks?.cancelPending();
     this.syncLocalHeadingLinks();
     if (!this.state) {
@@ -1852,18 +1877,84 @@ export class ArborView extends FileView {
     await this.documentController.redo();
   }
 
+  private captureNavigationCheckpoint(): NavigationCheckpoint | null {
+    const blockId = this.state?.selectedBlockId;
+    const mode = this.presentationMode;
+    if (!blockId || mode === "output" || !this.documentController.getLoadedFileIdentity()) return null;
+    const { viewport, columns } = this.getHistoryCameraElements();
+    return {
+      blockId, mode, zoom: this.getViewSettings().zoomLevel, focusRootId: this.overviewFocusRootId,
+      activeZoom: this.activeZoom.isEnabled(), camera: captureViewCamera(viewport, columns)
+    };
+  }
+
+  private getHistoryCameraElements(): { viewport: HTMLElement | null; columns: ArrayLike<HTMLElement> } {
+    return this.presentationMode === "overview"
+      ? { viewport: this.overview.getElements().viewport, columns: [] }
+      : { viewport: this.columnsViewportEl, columns: this.columnsEl?.querySelectorAll<HTMLElement>(".arbor-card-list") ?? [] };
+  }
+
+  private visitNavigationTarget(id: BranchBlockId | null): void {
+    if (!id || !this.captureNavigationCheckpoint()) {
+      this.selectBlock(id, { focus: true, reveal: true });
+      return;
+    }
+    runAsyncAction(this.navigationHistory.jump(id), error => this.reportActionError(error));
+  }
+
+  private goNavigationHistory(direction: HistoryDirection): void {
+    runAsyncAction(this.navigationHistory.go(direction), error => this.reportActionError(error));
+  }
+
+  private async restoreNavigationCheckpoint(checkpoint: NavigationCheckpoint, current: () => boolean): Promise<boolean> {
+    const identity = this.documentController.getLoadedFileIdentity();
+    if (!identity || !this.state || !getBlock(this.state.metadata, checkpoint.blockId) || !current()) return false;
+    this.headingLinks.cancelPending();
+    this.dragDropController.reset();
+    this.zoomController.clearOverviewZoomFrame();
+    this.zoomController.clearTouchZoomFrame();
+    this.activeZoom.disable();
+    this.stopHorizontalScrollMotion();
+    this.overviewViewport.discardPendingRestore();
+    this.overview.clearPendingSelectionScroll();
+    this.presentationMode = checkpoint.mode;
+    this.overviewFocusRootId = checkpoint.focusRootId;
+    this.viewZoomOverride = clampZoomLevel(checkpoint.zoom, this.getZoomBounds());
+    this.documentController.setSelection(checkpoint.blockId);
+    this.pendingFocusBlockId = null;
+    this.pendingScrollBlockId = null;
+    this.invalidateRender();
+    await this.renderNow();
+    if (checkpoint.mode === "editor" && current() && this.isSameLoadedFile(identity)) {
+      // The branch renderer's focus/alignment callback runs on the next paint.
+      await new Promise<void>(resolve => this.contentEl.win.requestAnimationFrame(() => resolve()));
+    }
+    if (!current() || !this.isSameLoadedFile(identity) || this.state?.selectedBlockId !== checkpoint.blockId
+      || this.presentationMode !== checkpoint.mode) return false;
+    const { viewport, columns } = this.getHistoryCameraElements();
+    restoreViewCamera(checkpoint.camera, viewport, columns);
+    if (checkpoint.activeZoom) this.activeZoom.enable();
+    viewport?.focus({ preventScroll: true });
+    return true;
+  }
+
   render(): void {
     if (!this.work.isCurrent(this.work.token())) return;
+    this.invalidateRender();
+    this.cancelRenderFrame = this.work.frame(window, () => {
+      this.cancelRenderFrame = null;
+      runAsyncAction(this.renderNow(), error => this.reportActionError(error));
+    });
+  }
+
+  private invalidateRender(): void {
     this.renderGeneration += 1;
     this.branchRenderer.invalidate();
     this.preview.invalidate();
     this.overview.invalidate();
     this.output.invalidate();
     this.cancelRenderFrame?.();
-    this.cancelRenderFrame = this.work.frame(window, () => {
-      this.cancelRenderFrame = null;
-      runAsyncAction(this.renderNow(), error => this.reportActionError(error));
-    });
+    this.cancelRenderFrame = null;
   }
 
   private getLocalHeadingProvider(path: string): HeadingProviderSnapshot | null {
@@ -1932,6 +2023,7 @@ export class ArborView extends FileView {
     if (this.overviewFocusRootId && (!getBlock(this.state.metadata, this.overviewFocusRootId)
       || !getBlock(projectOverviewSubtree(this.state.metadata, this.overviewFocusRootId), this.state.selectedBlockId))) this.overviewFocusRootId = null;
     this.syncFocusControls();
+    this.shell.syncNavigationHistory();
     this.syncOutputProfileButton();
     this.syncOverviewModeButton();
     this.syncTouchDock();
@@ -2190,6 +2282,7 @@ export class ArborView extends FileView {
   }
 
   private handleOverviewKeyDown(event: KeyboardEvent): void {
+    if (this.handleNavigationHistoryShortcut(event)) return;
     this.navigationController.handleOverviewKeyDown(event);
   }
 
@@ -2306,11 +2399,24 @@ export class ArborView extends FileView {
   }
 
   private handleCardKeyDown(event: KeyboardEvent): void {
+    if (this.handleNavigationHistoryShortcut(event)) return;
     this.navigationController.handleCardKeyDown(event);
   }
 
   private handleViewportKeyDown(event: KeyboardEvent): void {
+    if (this.handleNavigationHistoryShortcut(event)) return;
     this.navigationController.handleViewportKeyDown(event);
+  }
+
+  private handleNavigationHistoryShortcut(event: KeyboardEvent): boolean {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")
+      || (event.target as Element | null)?.closest?.("textarea, input, [contenteditable], a, button")) return false;
+    const direction = event.key === "ArrowLeft" ? "back" : "forward";
+    event.preventDefault();
+    event.stopPropagation();
+    if (this.navigationHistory.canGo(direction)) this.goNavigationHistory(direction);
+    return true;
   }
 
   private wireEditorElement(editor: HTMLTextAreaElement, block: BranchBlock, origin: EditingOrigin): void {
