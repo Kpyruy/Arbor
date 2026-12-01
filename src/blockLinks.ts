@@ -14,8 +14,11 @@ export function parseArborBlockAnchor(subpath: string | null | undefined): Branc
   return blockId.length > 0 ? blockId : null;
 }
 
+export function buildArborBlockHref(notePath: string, blockId: BranchBlockId): string {
+  return "obsidian://arbor?file=" + encodeURIComponent(notePath) + "&block=" + encodeURIComponent(blockId);
+}
+
 export function buildArborBlockLink(notePath: string, blockId: BranchBlockId, label: string): string {
-  const href = "obsidian://arbor?file=" + encodeURIComponent(notePath) + "&block=" + encodeURIComponent(blockId);
   const safeLabel = label.split("[").join("").split("]").join("");
-  return `[${safeLabel}](${href})`;
+  return `[${safeLabel}](${buildArborBlockHref(notePath, blockId)})`;
 }

@@ -244,6 +244,7 @@ export function buildStructureBlock(metadata: BranchTreeMetadata, sourceMap?: St
       id: block.id,
       parent: block.parentId,
       order: block.order,
+      ...(block.collapsed ? { collapsed: true } : {}),
       ...(block.appearance ? { appearance: block.appearance } : {})
     }))
   };
@@ -275,7 +276,7 @@ export function parseStructureBlock(raw: string): BranchTreeMetadata | null {
       if (!entry || typeof entry !== "object") {
         return null;
       }
-      const { id, parent, order, appearance: rawAppearance } = entry as Record<string, unknown>;
+      const { id, parent, order, collapsed, appearance: rawAppearance } = entry as Record<string, unknown>;
       if (typeof id !== "string" || id.length === 0 || seen.has(id) || (parent !== null && typeof parent !== "string") || !Number.isInteger(order) || (order as number) < 0) {
         return null;
       }
@@ -289,6 +290,7 @@ export function parseStructureBlock(raw: string): BranchTreeMetadata | null {
         order: blockOrder,
         content: "",
         after: "",
+        ...(collapsed === true ? { collapsed: true } : {}),
         ...(appearance ? { appearance } : {})
       });
     }
