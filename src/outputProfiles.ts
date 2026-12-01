@@ -316,21 +316,33 @@ export function setBlockOnlyState(
   blockId: BranchBlockId,
   state: ArborOutputRuleState
 ): ArborOutputProfile {
+  return setBlocksOnlyState(metadata, profile, [blockId], state);
+}
+
+export function setBlocksOnlyState(
+  metadata: BranchTreeMetadata,
+  profile: ArborOutputProfile,
+  ids: readonly BranchBlockId[],
+  state: ArborOutputRuleState
+): ArborOutputProfile {
   if (normalizeProfileId(profile.id) === FULL_OUTPUT_PROFILE_ID) {
     return fullOutputProfile();
   }
-  if (!metadata.blocks.some((block) => block.id === blockId)) {
+  const requested = new Set(ids);
+  const selected = new Set(metadata.blocks.filter(block => requested.has(block.id)).map(block => block.id));
+  if (!selected.size) {
     return cloneProfile(profile);
   }
 
   const normalized = normalizeProfile(profile, metadata);
   const before = resolveOutputStates(metadata, normalized);
   const changed = withRules(normalized, [
-    ...normalized.rules.filter((rule) => rule.blockId !== blockId),
-    { blockId, state }
+    ...normalized.rules.filter(rule => !selected.has(rule.blockId)),
+    ...[...selected].map(blockId => ({ blockId, state }))
   ]);
   const changedResolutions = resolveOutputStates(metadata, changed);
-  const childOverrides = getChildren(metadata, blockId).flatMap((child) => {
+  const childOverrides = metadata.blocks.flatMap(child => {
+    if (child.parentId === null || !selected.has(child.parentId) || selected.has(child.id)) return [];
     const prior = before.get(child.id);
     const current = changedResolutions.get(child.id);
     if (!prior || !current || prior.included === current.included) {

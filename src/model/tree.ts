@@ -541,22 +541,8 @@ export function duplicateSubtree(
     .map((id) => getBlock(next, id))
     .filter((block): block is BranchBlock => Boolean(block));
 
-  const idMap = new Map<BranchBlockId, BranchBlockId>();
-  const timestamp = nowIso();
-
-  for (const block of originals) {
-    idMap.set(block.id, generateBlockId());
-  }
-
-  const duplicates = originals.map((block) => ({
-    ...deepClone(block),
-    id: idMap.get(block.id)!,
-    parentId: block.parentId && idMap.has(block.parentId) ? idMap.get(block.parentId)! : block.parentId,
-    createdAt: timestamp,
-    updatedAt: timestamp
-  }));
-
-  const rootDuplicate = duplicates.find((block) => block.id === idMap.get(blockId))!;
+  const { blocks: duplicates, oldToNew } = cloneSubtreeBlocks(originals, generateBlockId);
+  const rootDuplicate = duplicates[0];
   next.blocks.push(...duplicates);
   const rootSiblings = getChildren(next, original.parentId).filter((block) => block.id !== rootDuplicate.id);
   const insertedRoots = insertAt(rootSiblings, original.order + 1, rootDuplicate);
@@ -573,8 +559,22 @@ export function duplicateSubtree(
   return {
     metadata: next,
     selectedBlockId: rootDuplicate.id,
-    duplicateMap: Object.fromEntries(
-      [...idMap].map(([sourceId, duplicateId]) => [duplicateId, sourceId])
-    )
+    duplicateMap: Object.fromEntries(Object.entries(oldToNew).map(([sourceId, duplicateId]) => [duplicateId, sourceId]))
   };
+}
+
+export function cloneSubtreeBlocks(originals: readonly BranchBlock[], createId: () => BranchBlockId): {
+  blocks: BranchBlock[];
+  oldToNew: Record<BranchBlockId, BranchBlockId>;
+} {
+  const idMap = new Map(originals.map(block => [block.id, createId()]));
+  const timestamp = nowIso();
+  const blocks = originals.map(block => ({
+    ...deepClone(block),
+    id: idMap.get(block.id)!,
+    parentId: block.parentId === null ? null : idMap.get(block.parentId) ?? block.parentId,
+    createdAt: timestamp,
+    updatedAt: timestamp
+  }));
+  return { blocks, oldToNew: Object.fromEntries(idMap) };
 }

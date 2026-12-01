@@ -15,8 +15,10 @@ import {
   resolveOutputStates,
   setActiveOutputProfile,
   setBlockOnlyState,
+  setBlocksOnlyState,
   setSubtreeState
 } from "../src/outputProfiles";
+import { duplicateSelectedSubtrees, moveSelectedSubtrees } from "../src/model/subtreeOperations";
 import { projectOutput } from "../src/outputProjection";
 import { buildCleanExportDocument } from "../src/storage/cleanExport";
 import { buildBranchDocument, parseBranchDocument } from "../src/storage/document";
@@ -55,6 +57,35 @@ function treeFixture(): BranchTreeMetadata {
     ]
   };
 }
+
+it("applies batch rules only to the explicitly selected blocks", () => {
+  const tree = treeFixture();
+  const profile: ArborOutputProfile = { id: "draft", name: "Draft", rules: [] };
+  const changed = setBlocksOnlyState(tree, profile, ["корінь", "альтернатива", "missing"], "exclude");
+  const resolutions = resolveOutputStates(tree, changed);
+
+  expect([...resolutions].map(([id, value]) => [id, value.included])).toEqual([
+    ["корінь", false], ["обране", true], ["альтернатива", false], ["глибоко", true], ["другий-root", true]
+  ]);
+  expect(profile.rules).toEqual([]);
+  const full = getActiveOutputProfile(createDefaultOutputState());
+  expect(setBlocksOnlyState(tree, full, ["корінь", "альтернатива"], "exclude")).toEqual(full);
+});
+
+it("preserves existing profile visibility when moving and duplicating multiple subtrees", () => {
+  const tree = treeFixture();
+  const profile: ArborOutputProfile = { id: "draft", name: "Draft", rules: [{ blockId: "альтернатива", state: "exclude" }] };
+  const output: ArborOutputState = { version: 1, activeProfileId: "draft", profiles: [profile] };
+  const moved = moveSelectedSubtrees(tree, ["глибоко", "обране"], "другий-root", 0).metadata;
+  const movedOutput = reconcileProfilesAfterTreeChange(tree, moved, output);
+
+  const copies = duplicateSelectedSubtrees(moved, ["глибоко", "обране"]);
+  const copiedOutput = reconcileProfilesAfterTreeChange(moved, copies.metadata, movedOutput, copies.duplicateMap);
+  const resolved = resolveOutputStates(copies.metadata, getActiveOutputProfile(copiedOutput));
+  expect(resolved.get("глибоко")?.included).toBe(false);
+  expect(Object.fromEntries(Object.entries(copies.duplicateMap!).map(([copy, original]) => [original, resolved.get(copy)?.included])))
+    .toEqual({ "глибоко": false, "обране": true });
+});
 
 function initialOutputState(): ArborOutputState {
   return {
