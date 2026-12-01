@@ -9,7 +9,6 @@ import { ViewWorkScope } from "../runtime/ViewWorkScope";
 import { syncCardColour } from "../appearance/cardColours";
 import { hasMeaningfulRenderedContent } from "../renderedContent";
 import type { BranchBlock, BranchBlockId, BranchColumnModel } from "../../types";
-import type { DragState } from "./DragDropController";
 import type { BranchViewContext, EditorPort, MarkdownPort, SelectionOptions, ViewReadPort } from "../state/viewTypes";
 
 export interface CardEvents {
@@ -35,7 +34,7 @@ export interface BranchRendererPort {
   events: CardEvents;
   getColumnsRoot(): HTMLElement | null;
   getContext(): BranchViewContext | null;
-  getDragState(): Readonly<DragState> | null;
+  isDragSource(id: BranchBlockId): boolean;
   usesTouchControls(): boolean;
   selectBlock(id: BranchBlockId | null, options?: SelectionOptions): void;
   consumeAutofocus(session: NonNullable<ReturnType<EditorPort["getSession"]>>): void;
@@ -382,7 +381,7 @@ export class BranchRenderer {
       card.addClass("is-muted");
     }
 
-    if (this.port.getDragState()?.branchIds.has(block.id)) {
+    if (this.port.isDragSource(block.id)) {
       card.addClass("is-drag-source");
     }
 

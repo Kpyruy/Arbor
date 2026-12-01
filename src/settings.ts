@@ -15,6 +15,7 @@ const OVERVIEW_ORIENTATION_OPTIONS = {
 };
 
 const ACTIVE_CARD_HEIGHT_OPTIONS = { bounded: "Limited height", content: "Fit content" };
+const DROP_LABEL_SETTING = ["Show all drop labels", "Show Before and After when inserting beside a card. As child is always shown."] as const;
 const CARD_VISIBILITY_CONTROLS = [
   ["currentColumnVisibility", "Current column visibility", "Brighten inactive cards in the same column as the active card."],
   ["otherColumnsVisibility", "Other columns visibility", "Brighten inactive cards in the surrounding Branch Editor columns."]
@@ -63,6 +64,7 @@ export const DEFAULT_SETTINGS: ArborSettings = {
   maxZoomLevel: MAX_ZOOM_LEVEL,
   previewSnippetLength: 220,
   dragAndDrop: true,
+  showAllDropLabels: false,
   dimNonPathBlocks: false,
   enableCtrlWheelZoom: true,
   autoOpenManagedNotes: true,
@@ -145,6 +147,7 @@ export class ArborSettingTab extends PluginSettingTab {
       this.sliderDefinition("Preview snippet length", "Maximum characters to show in card preview.", "previewSnippetLength", 80, 600, 10),
       ...CARD_VISIBILITY_CONTROLS.map(([key, name, desc]) => this.sliderDefinition(name, desc, key, 0, 100, 5, "%")),
       this.toggleDefinition("Drag and drop", "Enable drag-and-drop reordering across columns.", "dragAndDrop"),
+      this.toggleDefinition(...DROP_LABEL_SETTING, "showAllDropLabels"),
       this.toggleDefinition("Ctrl/Cmd + wheel zoom", "Zoom the branching scene with Ctrl/Cmd + mouse wheel.", "enableCtrlWheelZoom"),
       this.toggleDefinition("Auto-open managed notes", "Open managed notes directly in the branch view when you open them normally.", "autoOpenManagedNotes"),
       this.toggleDefinition("Show breadcrumb path", "Show the active block path as a breadcrumb strip.", "showBreadcrumb"),
@@ -172,7 +175,7 @@ export class ArborSettingTab extends PluginSettingTab {
       this.toggleDefinition("Selected block panel", "Show the focused selected-block panel alongside the branching editor.", "liveLinearPreview")
     ];
     return definitions.filter((definition) =>
-      !Platform.isMobile || !["splitDirection", "dragAndDrop", "liveLinearPreview"].includes(definition.control.key)
+      !Platform.isMobile || !["splitDirection", "dragAndDrop", "showAllDropLabels", "liveLinearPreview"].includes(definition.control.key)
     );
   }
 
@@ -212,6 +215,8 @@ export class ArborSettingTab extends PluginSettingTab {
       ? normalizeOverviewOrientation(value) ?? "horizontal"
       : key === "activeCardHeightMode"
         ? normalizeActiveCardHeightMode(value)
+      : key === "showAllDropLabels"
+        ? value === true
       : key === "breadcrumbLabelPreferredPrefix" && typeof value === "string"
         ? value.trim()
         : value;
@@ -320,6 +325,11 @@ export class ArborSettingTab extends PluginSettingTab {
             this.plugin.refreshAllBranchViews();
           })
         );
+      new Setting(containerEl)
+        .setName(DROP_LABEL_SETTING[0])
+        .setDesc(DROP_LABEL_SETTING[1])
+        .addToggle(toggle => toggle.setValue(this.plugin.settings.showAllDropLabels)
+          .onChange(value => this.setControlValue("showAllDropLabels", value)));
     }
 
     new Setting(containerEl)
@@ -498,7 +508,7 @@ export class ArborSettingTab extends PluginSettingTab {
   private toggleDefinition(
     name: string,
     desc: string,
-    key: Extract<keyof ArborSettings, "dragAndDrop" | "enableCtrlWheelZoom" | "autoOpenManagedNotes" | "showBreadcrumb" | "showBreadcrumbFlow" | "liveLinearPreview">
+    key: Extract<keyof ArborSettings, "dragAndDrop" | "showAllDropLabels" | "enableCtrlWheelZoom" | "autoOpenManagedNotes" | "showBreadcrumb" | "showBreadcrumbFlow" | "liveLinearPreview">
   ): ArborSettingDefinition {
     return { name, desc, control: { type: "toggle", key, defaultValue: DEFAULT_SETTINGS[key] } };
   }

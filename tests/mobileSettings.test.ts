@@ -34,7 +34,8 @@ describe("mobile settings availability", () => {
 
   it("keeps desktop controls available on desktop", () => {
     const keys = createTab().tab.getSettingDefinitions().map((definition) => definition.control.key);
-    expect(keys).toEqual(expect.arrayContaining(["splitDirection", "dragAndDrop", "liveLinearPreview"]));
+    expect(keys).toEqual(expect.arrayContaining(["splitDirection", "dragAndDrop", "showAllDropLabels", "liveLinearPreview"]));
+    expect(createTab().tab.getControlValue("showAllDropLabels")).toBe(false);
   });
 
   it("omits split, drag and side-panel controls on mobile while retaining usable settings", () => {
@@ -42,6 +43,7 @@ describe("mobile settings availability", () => {
     const keys = definitions.map((definition) => definition.control.key);
     expect(keys).not.toContain("splitDirection");
     expect(keys).not.toContain("dragAndDrop");
+    expect(keys).not.toContain("showAllDropLabels");
     expect(keys).not.toContain("liveLinearPreview");
     expect(keys).toEqual(expect.arrayContaining(["activeThemeId", "layoutDirection", "defaultPresentationMode", "cardWidth", "zoomLevel"]));
     const zoom = definitions.find((definition) => definition.control.key === "zoomLevel");

@@ -34,7 +34,7 @@ export function fixtureSettings(): ArborSettings {
     cardMinHeight: 120, activeCardHeightMode: "bounded", horizontalSpacing: 20, verticalSpacing: 12, zoomLevel: 1,
     currentColumnVisibility: 0, otherColumnsVisibility: 0,
     minZoomLevel: 0.25, maxZoomLevel: 5,
-    previewSnippetLength: 220, dragAndDrop: true, dimNonPathBlocks: false,
+    previewSnippetLength: 220, dragAndDrop: true, showAllDropLabels: false, dimNonPathBlocks: false,
     enableCtrlWheelZoom: true, autoOpenManagedNotes: true, showBreadcrumb: true,
     showBreadcrumbFlow: true, breadcrumbLabelPreferredPrefix: "#",
     breadcrumbLabelFallback: "firstLine", liveLinearPreview: false

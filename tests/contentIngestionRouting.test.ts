@@ -699,7 +699,12 @@ describe("content ingestion through production view/controller DOM routes", () =
 
   it.each(["editor", "overview"] as const)("gathers a branch and settles it only after the drop is saved in %s", async mode => {
     const test = await ingestionHarness(mode);
-    const animate = vi.fn(() => ({ cancel() {}, addEventListener() {} }));
+    const animations: EventTarget[] = [];
+    const animate = vi.fn(() => {
+      const animation = new test.win.EventTarget() as unknown as EventTarget;
+      animations.push(animation);
+      return Object.assign(animation, { cancel() {} });
+    });
     Object.defineProperty(test.win.HTMLElement.prototype, "animate", { configurable: true, value: animate });
     const saving = deferred<void>();
     const allowSave = deferred<void>();
@@ -730,15 +735,87 @@ describe("content ingestion through production view/controller DOM routes", () =
       await saving.promise;
       await test.view.renderNow();
       expect(animate).not.toHaveBeenCalled();
+      expect(preview?.isConnected).toBe(true);
       allowSave.resolve();
       await test.settle();
       await test.view.renderNow();
       expect(test.writes).toHaveLength(1);
       expect(animate.mock.calls.length).toBeGreaterThan(1);
-      expect(animate.mock.contexts).toContain(test.card("first"));
+      expect(animate.mock.contexts).toContain(preview?.querySelector(".arbor-drag-preview-head"));
+      animations.forEach(animation => animation.dispatchEvent(new test.win.Event("finish")));
       expect(test.root.querySelector(".arbor-drag-preview")).toBeNull();
       expect(test.card("leaf").classList.contains("is-drag-source")).toBe(false);
     } finally { allowSave.resolve(); await test.view.onClose(); }
+  });
+
+  it("offsets the stack beside the target and shows sibling labels only when enabled", async () => {
+    const test = await ingestionHarness("overview", "vertical-top-down");
+    try {
+      const source = test.card("leaf");
+      const target = test.card("second");
+      test.root.querySelector(".arbor-overview-stage")!.getBoundingClientRect = () => new test.win.DOMRect(0, 0, 800, 600);
+      source.getBoundingClientRect = () => new test.win.DOMRect(40, 90, 200, 80);
+      target.getBoundingClientRect = () => new test.win.DOMRect(180, 200, 200, 80);
+      const data = test.transfer();
+      source.dispatchEvent(Object.assign(test.event("dragstart", data), { clientX: 80, clientY: 115 }));
+      const hover = (clientX: number) => target.dispatchEvent(Object.assign(test.event("dragover", data), { clientX, clientY: 240 }));
+      hover(280);
+      await test.settle();
+      const preview = test.root.querySelector<HTMLElement>(".arbor-drag-preview");
+      const label = preview?.querySelector<HTMLElement>(".arbor-drag-drop-label");
+      expect(target.dataset.arborDropLabel).toBe("As child");
+      expect(label?.textContent).toBe("As child");
+      expect(label?.hidden).toBe(false);
+      expect(parseFloat(preview?.style.getPropertyValue("--arbor-drag-preview-x") ?? "")).toBeGreaterThan(380);
+      hover(185);
+      expect(target.dataset.arborCardDrop).toBe("left");
+      expect(target.dataset.arborDropLabel).toBeUndefined();
+      await test.settle();
+      expect(label?.hidden).toBe(true);
+      Object.assign(test.settings, { showAllDropLabels: true });
+      hover(185);
+      expect(target.dataset.arborDropLabel).toBe("Before");
+      hover(375);
+      expect(target.dataset.arborDropLabel).toBe("After");
+      await test.settle();
+      expect(label?.textContent).toBe("After");
+      source.dispatchEvent(test.event("dragend", data));
+      expect(target.dataset.arborDropLabel).toBeUndefined();
+      expect(test.writes).toEqual([]);
+    } finally { await test.view.onClose(); }
+  });
+
+  it.each(["dragend", "Escape"])("unpacks the stack to the original card positions on %s", async reason => {
+    const test = await ingestionHarness();
+    const animation = Object.assign(new test.win.EventTarget(), { cancel() {} });
+    const animate = vi.fn((_frames: Keyframe[]) => animation);
+    Object.defineProperty(test.win.HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    try {
+      const source = test.card("first");
+      source.getBoundingClientRect = () => new test.win.DOMRect(80, 90, 200, 80);
+      const leaf = test.card("leaf");
+      leaf.getBoundingClientRect = () => new test.win.DOMRect(305, 110, 200, 80);
+      leaf.setCssStyles({ backgroundColor: "rgb(36, 73, 58)" });
+      source.dispatchEvent(Object.assign(test.event("dragstart"), { clientX: 120, clientY: 115 }));
+      const head = test.root.querySelector<HTMLElement>(".arbor-drag-preview-head")!;
+      const layer = test.root.querySelector<HTMLElement>(".arbor-drag-stack-layer")!;
+      head.getBoundingClientRect = () => new test.win.DOMRect(450, 160, 200, 80);
+      if (reason === "Escape") test.win.document.dispatchEvent(new test.win.KeyboardEvent("keydown", { key: reason }));
+      else source.dispatchEvent(test.event(reason));
+      const frames = animate.mock.calls[animate.mock.contexts.indexOf(head)]?.[0];
+      expect(frames?.[0].transform).toContain("450px, 160px");
+      expect(Number(frames?.[0].opacity)).toBeGreaterThan(0);
+      expect(frames?.[1].opacity).toBe(frames?.[0].opacity);
+      expect(frames?.[2].transform).toContain("80px, 90px");
+      expect(frames?.[2].opacity).toBe(0);
+      expect(layer.style.getPropertyValue("--arbor-drag-surface")).toBe("rgb(36, 73, 58)");
+      const reveal = animate.mock.calls[animate.mock.contexts.indexOf(leaf)]?.[0];
+      expect(reveal?.[1].offset).toBe(frames?.[1].offset);
+      expect(head.isConnected).toBe(true);
+      animation.dispatchEvent(new test.win.Event("finish"));
+      expect(head.isConnected).toBe(false);
+      expect(test.writes).toEqual([]);
+    } finally { await test.view.onClose(); }
   });
 
   it("marks the whole subtree and starts each replica at its own position in Overview", async () => {
@@ -765,6 +842,7 @@ describe("content ingestion through production view/controller DOM routes", () =
       expect(layers.map(el => el.style.getPropertyValue("--arbor-layer-from-y"))).toEqual(["110px", "200px", "290px", "380px"]);
       await test.view.renderNow();
       expect(ids.every(id => test.card(id).classList.contains("is-drag-source"))).toBe(true);
+      test.win.matchMedia = () => ({ matches: true }) as MediaQueryList;
       test.win.document.dispatchEvent(new test.win.KeyboardEvent("keydown", { key: "Escape" }));
       expect(ids.some(id => test.card(id).classList.contains("is-drag-source"))).toBe(false);
     } finally { await test.view.onClose(); }
@@ -806,15 +884,17 @@ describe("content ingestion through production view/controller DOM routes", () =
     } finally { await test.view.onClose(); }
   });
 
-  it("does not animate placement when the vault refuses the drop", async () => {
+  it("returns to the original branch when the vault refuses the drop", async () => {
     const test = await ingestionHarness();
-    const animate = vi.fn(() => ({ cancel() {}, addEventListener() {} }));
+    const animation = Object.assign(new test.win.EventTarget(), { cancel() {} });
+    const animate = vi.fn((_frames: Keyframe[]) => animation);
     Object.defineProperty(test.win.HTMLElement.prototype, "animate", { configurable: true, value: animate });
     vi.spyOn(console, "error").mockImplementation(() => {});
     test.win.matchMedia = () => ({ matches: false }) as MediaQueryList;
     test.app.vault.process = async () => { throw Error("disk full"); };
     try {
       const data = test.transfer();
+      test.card("first").getBoundingClientRect = () => new test.win.DOMRect(80, 90, 200, 80);
       test.card("first").dispatchEvent(test.event("dragstart", data));
       const target = test.card("second");
       target.getBoundingClientRect = () => new test.win.DOMRect(80, 200, 200, 80);
@@ -822,7 +902,9 @@ describe("content ingestion through production view/controller DOM routes", () =
       target.dispatchEvent(test.event("drop", data));
       await test.settle();
       await test.view.renderNow();
-      expect(animate).not.toHaveBeenCalled();
+      const head = test.root.querySelector(".arbor-drag-preview-head");
+      expect(animate.mock.calls[animate.mock.contexts.indexOf(head)]?.[0][2]?.transform).toContain("80px, 90px");
+      animation.dispatchEvent(new test.win.Event("finish"));
       expect(test.root.querySelector(".arbor-drag-preview")).toBeNull();
       expect(test.view.documentController.getState()?.metadata.blocks.find(block => block.id === "first")?.parentId).toBe("root");
     } finally { await test.view.onClose(); }

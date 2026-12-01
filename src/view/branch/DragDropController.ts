@@ -10,7 +10,14 @@ export const ARBOR_CARD_DRAG_MIME = "application/x-arbor-card-move";
 type DropTarget = NonNullable<ReturnType<typeof resolveCardDropTarget>>;
 const MAX_STACK_LAYERS = 3;
 const easeOut = "cubic-bezier(.16, 1, .3, 1)";
-type Point = { x: number; y: number };
+type DropEdge = "child" | "left" | "right" | "top" | "bottom";
+type DragPlacement = {
+  stage: HTMLElement;
+  preview: HTMLElement;
+  parts: Array<{ id: BranchBlockId; element: HTMLElement; width: number; height: number; opacity: string }>;
+  branchIds: ReadonlySet<BranchBlockId>;
+  tree: BranchTreeMetadata | null;
+};
 let dragSequence = 0;
 
 export interface DragState {
@@ -36,24 +43,25 @@ export class DragDropController {
   private dragSourceEl: HTMLElement | null = null;
   private dragPreviewEl: HTMLElement | null = null;
   private dragPreviewHead: HTMLElement | null = null;
+  private dropLabelEl: HTMLElement | null = null;
   private readonly dragLayers = new Map<BranchBlockId, HTMLElement>();
   private dragPreviewPoint: { x: number; y: number } | null = null;
   private dragPreviewOffset = { x: 0, y: 0 };
+  private dragPreviewSize = { width: 0, height: 0 };
   private dragPreviewFrame: number | null = null;
   private transparentDragImageEl: HTMLCanvasElement | null = null;
   private lastCardPointerPosition: { blockId: BranchBlockId; clientX: number; clientY: number } | null = null;
   private markedCard: HTMLElement | null = null;
   private anchorTarget: DropTarget | null = null;
-  private motionRevision = 0;
-  private placement: { tree: BranchTreeMetadata; sourceId: BranchBlockId; origins: ReadonlyMap<BranchBlockId, Point> } | null = null;
-  private readonly placementAnimations = new Set<Animation>();
+  private placement: DragPlacement | null = null;
+  private readonly placementAnimations = new Map<Animation, Animation | null>();
   private readonly documentDragOverHandler = (event: DragEvent) => this.handleDocumentDragOver(event);
   private readonly sourceDragHandler = (event: DragEvent) => {
     // The source still reports movement when Chromium doesn't deliver a dragover.
     if (event.clientX !== 0 || event.clientY !== 0) this.updateDragPreviewPointer(event);
   };
   private readonly cancelOnEscape = (event: KeyboardEvent) => {
-    if (event.key === "Escape") this.reset();
+    if (event.key === "Escape") this.handleCardDragEnd();
   };
 
   constructor(private readonly port: DragDropPort) {}
@@ -62,14 +70,22 @@ export class DragDropController {
     return this.dragState;
   }
 
+  isSource(id: BranchBlockId): boolean {
+    return (this.dragState?.branchIds ?? (this.placementAnimations.size ? null : this.placement?.branchIds))?.has(id) ?? false;
+  }
+
   reset(): void {
     this.clearPlacement();
+    this.endDrag();
+  }
+
+  private endDrag(keepPreview = false): void {
     this.dragState = null;
     this.dragSession = null;
     this.anchorTarget = null;
     this.markDropTarget(null);
     this.port.getDocument().removeEventListener("keydown", this.cancelOnEscape);
-    this.cleanupDragPreview();
+    this.cleanupDragPreview(keepPreview);
   }
 
   handleColumnDragOver(event: DragEvent): void {
@@ -170,8 +186,9 @@ export class DragDropController {
 
   handleCardDragEnd(): void {
     if (!this.dragState) return;
-    this.reset();
-    this.port.requestRender();
+    const placement = this.freezePreview();
+    if (placement) this.playPlacement(placement, true);
+    else this.port.requestRender();
   }
 
   async applyDrop(column: BranchColumnModel, event?: DragEvent): Promise<void> {
@@ -188,23 +205,17 @@ export class DragDropController {
 
   private async commitDrop(resolve: (tree: BranchTreeMetadata, sourceId: BranchBlockId) => { parentId: BranchBlockId | null; index: number } | null): Promise<void> {
     const sourceId = this.dragState?.draggedBlockId;
-    const origins = new Map<BranchBlockId, Point>();
-    if (sourceId && this.dragPreviewHead) {
-      for (const [id, element] of [[sourceId, this.dragPreviewHead] as const, ...this.dragLayers]) {
-        const { left, top } = element.getBoundingClientRect();
-        origins.set(id, { x: left, y: top });
+    const placement = this.freezePreview();
+    if (!sourceId) return;
+    try {
+      await this.commitMove(sourceId, tree => resolve(tree, sourceId), () => {
+        if (placement && this.placement === placement) placement.tree = this.port.read.getState()?.metadata ?? null;
+      });
+    } finally {
+      if (placement && this.placement === placement && !placement.tree && !this.placementAnimations.size) {
+        this.playPlacement(placement, true);
       }
     }
-    this.reset();
-    this.port.requestRender();
-    if (!sourceId) return;
-    const revision = this.motionRevision;
-    await this.commitMove(sourceId, tree => resolve(tree, sourceId), () => {
-      const state = this.port.read.getState();
-      if (state && origins.size && this.motionRevision === revision) {
-        this.placement = { tree: state.metadata, sourceId, origins };
-      }
-    });
   }
 
   moveUnder(sourceId: BranchBlockId, parentId: BranchBlockId): Promise<void> {
@@ -230,9 +241,18 @@ export class DragDropController {
     }, onCommitted);
   }
 
-  private markDropTarget(card: HTMLElement | null, edge?: string): void {
-    if (this.markedCard !== card) this.markedCard?.removeAttribute("data-arbor-card-drop");
-    if (edge) card?.setAttribute("data-arbor-card-drop", edge);
+  private markDropTarget(card: HTMLElement | null, edge?: DropEdge): void {
+    if (this.markedCard !== card) {
+      this.markedCard?.removeAttribute("data-arbor-card-drop");
+      this.markedCard?.removeAttribute("data-arbor-drop-label");
+    }
+    if (card && edge) {
+      card.setAttribute("data-arbor-card-drop", edge);
+      if (edge === "child") card.setAttribute("data-arbor-drop-label", "As child");
+      else if (this.port.read.getSettings().showAllDropLabels) {
+        card.setAttribute("data-arbor-drop-label", this.anchorTarget?.intent === "before" ? "Before" : "After");
+      } else card.removeAttribute("data-arbor-drop-label");
+    }
     this.markedCard = card;
   }
 
@@ -279,7 +299,9 @@ export class DragDropController {
     front.draggable = false;
     front.classList.remove("is-drag-source", "is-hover-linked", "is-hover-linked-path");
     front.classList.add("arbor-drag-preview-front");
+    this.copyCardSurface(front, card);
     const rect = card.getBoundingClientRect();
+    this.dragPreviewSize = { width: rect.width, height: rect.height };
     const stageRect = stage.getBoundingClientRect();
     const initialLeft = rect.left - stageRect.left;
     const initialTop = rect.top - stageRect.top;
@@ -296,7 +318,6 @@ export class DragDropController {
     const direction = settings.layoutDirection === "rtl" ? -1 : 1;
     const visible = descendants.flatMap(([id, child]) => {
       const bounds = child.getBoundingClientRect();
-      child.addClass("is-drag-source");
       if (!bounds.width || !bounds.height) return [];
       if (stageRect.width > 0 && stageRect.height > 0 && (bounds.right <= stageRect.left || bounds.left >= stageRect.right
         || bounds.bottom <= stageRect.top || bounds.top >= stageRect.bottom)) return [];
@@ -310,7 +331,7 @@ export class DragDropController {
       layer.createSpan({ cls: "arbor-drag-stack-title", text: extractPathLabel(blocks.get(id)?.content ?? "", {
         preferredPrefix: settings.breadcrumbLabelPreferredPrefix, fallback: settings.breadcrumbLabelFallback
       }) });
-      const color = child.style.getPropertyValue("--arbor-block-color");
+      this.copyCardSurface(layer, child);
       layer.setCssProps({
         "--arbor-layer-from-x": `${bounds.left - stageRect.left}px`,
         "--arbor-layer-from-y": `${bounds.top - stageRect.top}px`,
@@ -320,14 +341,16 @@ export class DragDropController {
         "--arbor-layer-offset-y": `${depth * 6}px`,
         "--arbor-layer-scale-x": String((rect.width || bounds.width) / bounds.width),
         "--arbor-layer-scale-y": String((rect.height || bounds.height) / bounds.height),
-        "--arbor-layer-duration": `${220 + depth * 32}ms`,
-        ...(color ? { "--arbor-block-color": color } : {})
+        "--arbor-layer-duration": `${220 + depth * 32}ms`
       });
       this.dragLayers.set(id, layer);
     }
+    descendants.forEach(([, child]) => child.addClass("is-drag-source"));
     const head = preview.createDiv({ cls: "arbor-drag-preview-head" });
     head.appendChild(front);
     this.dragPreviewHead = head;
+    this.dropLabelEl = preview.createDiv({ cls: "arbor-drag-drop-label" });
+    this.dropLabelEl.hidden = true;
     const pointerX = rememberedPointer?.clientX ?? event.clientX;
     const pointerY = rememberedPointer?.clientY ?? event.clientY;
     const hasPointer = Number.isFinite(pointerX) && Number.isFinite(pointerY) && (pointerX !== 0 || pointerY !== 0);
@@ -354,32 +377,105 @@ export class DragDropController {
     this.scheduleDragPreviewPosition();
   }
 
+  private copyCardSurface(preview: HTMLElement, card: HTMLElement): void {
+    const surface = card.ownerDocument?.defaultView?.getComputedStyle(card);
+    if (!surface) return;
+    preview.setCssProps({
+      "--arbor-drag-surface": surface.backgroundColor,
+      "--arbor-drag-border": surface.borderTopColor,
+      "--arbor-drag-border-style": surface.borderTopStyle,
+      "--arbor-drag-radius": surface.borderTopLeftRadius,
+      "--arbor-drag-ink": surface.color
+    });
+  }
+
   animatePlacement(translate: boolean): void {
     const placement = this.placement;
-    this.placement = null;
+    if (!placement?.tree || this.placementAnimations.size) return;
+    if (placement.tree !== this.port.read.getState()?.metadata) this.clearPlacement();
+    else this.playPlacement(placement, translate);
+  }
+
+  private freezePreview(): DragPlacement | null {
+    const preview = this.dragPreviewEl;
+    const head = this.dragPreviewHead;
     const stage = this.port.getStage();
-    if (!placement || !stage || placement.tree !== this.port.read.getState()?.metadata || !this.allowsMotion()) return;
+    const drag = this.dragState;
+    if (!preview || !head || !stage || !drag || typeof head.animate !== "function" || !this.allowsMotion()) {
+      this.endDrag();
+      return null;
+    }
+    const bounds = stage.getBoundingClientRect();
+    const frozen = [[drag.draggedBlockId, head] as const, ...this.dragLayers].map(([id, element]) => {
+      const from = element.getBoundingClientRect();
+      const width = element.offsetWidth || from.width || 1;
+      const height = element.offsetHeight || from.height || 1;
+      const opacity = element.ownerDocument.defaultView?.getComputedStyle(element).opacity || "1";
+      return { id, element, from, width, height, opacity };
+    });
+    const parts = frozen.map(({ from, ...part }) => {
+      part.element.setCssProps({
+        "--arbor-settlement-transform": this.placementTransform(from, bounds, part.width, part.height),
+        "--arbor-settlement-opacity": part.opacity
+      });
+      return part;
+    });
+    preview.addClass("is-settling");
+    this.endDrag(true);
+    return this.placement = { stage, preview, parts, branchIds: drag.branchIds, tree: null };
+  }
+
+  private playPlacement(placement: DragPlacement, translate: boolean): void {
+    const { stage, parts } = placement;
+    if (this.port.getStage() !== stage || !stage.isConnected || !this.allowsMotion()) {
+      this.clearPlacement();
+      return;
+    }
+    const bounds = stage.getBoundingClientRect();
     const cards = this.getSceneCards(stage);
-    const primary = cards.get(placement.sourceId);
-    if (!primary) return;
-    const clamp = (value: number) => Math.max(-112, Math.min(112, value));
-    for (const [id, from] of placement.origins) {
-      const card = cards.get(id);
-      if (!card || typeof card.animate !== "function") continue;
-      const rect = card.getBoundingClientRect();
-      const scale = rect.width > 0 && card.offsetWidth > 0 ? rect.width / card.offsetWidth : 1;
-      const x = clamp(from.x - rect.left) / scale;
-      const y = clamp(from.y - rect.top) / scale;
-      const opacity = card.ownerDocument.defaultView?.getComputedStyle(card).opacity || "1";
-      const animation = card.animate(translate ? [
-        { translate: `${x}px ${y}px`, opacity: Number(opacity) * .7 },
-        { translate: "0px 0px", opacity }
-      ] : [{ opacity: Number(opacity) * .6 }, { opacity }], { duration: id === placement.sourceId ? 240 : 300, easing: easeOut });
-      this.placementAnimations.add(animation);
-      const forget = () => this.placementAnimations.delete(animation);
+    const receivers = parts.map(({ id }) => cards.get(id));
+    const destinations = receivers.map(card => card?.getBoundingClientRect());
+    const startingOpacity = receivers.map(card => card && card.ownerDocument.defaultView?.getComputedStyle(card).opacity);
+    receivers.forEach(card => {
+      card?.addClass("is-drop-receiving");
+      card?.removeClass("is-drag-source");
+    });
+    const blendAt = .73;
+    parts.forEach(({ element, width, height, opacity }, index) => {
+      const card = receivers[index];
+      const destination = destinations[index];
+      const transform = translate && destination?.width && destination.height
+        ? this.placementTransform(destination, bounds, width, height) : null;
+      const duration = index === 0 ? 310 : 360;
+      const start = element.style.getPropertyValue("--arbor-settlement-transform");
+      const animation = element.animate(transform ? [
+        { transform: start, opacity, easing: easeOut },
+        { transform, opacity, offset: blendAt },
+        { transform, opacity: 0 }
+      ] : [{ opacity }, { opacity: 0 }], { duration, fill: "forwards" });
+      const dim = Number(startingOpacity[index]) || 0;
+      const full = card?.ownerDocument.defaultView?.getComputedStyle(card).opacity || "1";
+      const reveal = card?.animate([
+        { opacity: dim },
+        { opacity: dim, offset: transform ? blendAt : 0 },
+        { opacity: full }
+      ], { duration, fill: "both" }) ?? null;
+      this.placementAnimations.set(animation, reveal);
+      const forget = () => {
+        this.placementAnimations.delete(animation);
+        if (this.placement !== placement) return;
+        element.remove();
+        reveal?.cancel();
+        card?.removeClass("is-drop-receiving");
+        if (!this.placementAnimations.size) this.clearPlacement();
+      };
       animation.addEventListener("finish", forget, { once: true });
       animation.addEventListener("cancel", forget, { once: true });
-    }
+    });
+  }
+
+  private placementTransform(rect: DOMRect, stage: DOMRect, width: number, height: number): string {
+    return `translate3d(${rect.left - stage.left}px, ${rect.top - stage.top}px, 0) scale(${(rect.width || width) / width}, ${(rect.height || height) / height})`;
   }
 
   private getSceneCards(stage: HTMLElement): Map<BranchBlockId, HTMLElement> {
@@ -393,10 +489,17 @@ export class DragDropController {
   }
 
   private clearPlacement(): void {
-    this.motionRevision++;
+    const placement = this.placement;
     this.placement = null;
-    this.placementAnimations.forEach(animation => animation.cancel());
+    this.placementAnimations.forEach((reveal, animation) => {
+      animation.cancel();
+      reveal?.cancel();
+    });
     this.placementAnimations.clear();
+    if (placement) {
+      placement.preview.remove();
+      this.clearSourceMarks();
+    }
   }
 
   private handleDocumentDragOver(event: DragEvent): void {
@@ -435,16 +538,56 @@ export class DragDropController {
     }
 
     const stageRect = stage.getBoundingClientRect();
-    const left = this.dragPreviewPoint.x - stageRect.left - this.dragPreviewOffset.x;
-    const top = this.dragPreviewPoint.y - stageRect.top - this.dragPreviewOffset.y;
+    let left = this.dragPreviewPoint.x - stageRect.left - this.dragPreviewOffset.x;
+    let top = this.dragPreviewPoint.y - stageRect.top - this.dragPreviewOffset.y;
+    let scale = 1;
+    const target = this.markedCard?.isConnected ? this.markedCard.getBoundingClientRect() : null;
+    if (target && stageRect.width > 0 && stageRect.height > 0) {
+      const depth = Math.min(this.dragLayers.size, MAX_STACK_LAYERS);
+      const width = this.dragPreviewSize.width + depth * 8;
+      const height = this.dragPreviewSize.height + depth * 6;
+      const gap = 12;
+      const horizontal = [stageRect.right - target.right, target.left - stageRect.left];
+      const vertical = [stageRect.bottom - target.bottom, target.top - stageRect.top];
+      const across = Math.min((Math.max(...horizontal) - gap * 2) / width, (stageRect.height - gap * 2) / height);
+      const down = Math.min((Math.max(...vertical) - gap * 2) / height, (stageRect.width - gap * 2) / width);
+      const maxScale = .68;
+      scale = Math.max(.12, Math.min(maxScale, Math.max(across, down)));
+      const toward = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
+      if (across >= maxScale || across >= down) {
+        left = horizontal[0] >= horizontal[1] ? target.right - stageRect.left + gap : target.left - stageRect.left - gap - width * scale;
+        top = toward(this.dragPreviewPoint.y - stageRect.top - height * scale / 2, gap, stageRect.height - gap - height * scale);
+      } else {
+        top = vertical[0] >= vertical[1] ? target.bottom - stageRect.top + gap : target.top - stageRect.top - gap - height * scale;
+        left = toward(this.dragPreviewPoint.x - stageRect.left - width * scale / 2, gap, stageRect.width - gap - width * scale);
+      }
+      left = toward(left, 0, stageRect.width - width * scale);
+      top = toward(top, 0, stageRect.height - height * scale);
+      if (this.port.read.getSettings().layoutDirection === "rtl") left += depth * 8 * scale;
+    }
+    if (this.dropLabelEl) {
+      const label = this.markedCard?.getAttribute("data-arbor-drop-label") ?? "";
+      this.dropLabelEl.hidden = !target || !label;
+      if (target && label) {
+        this.dropLabelEl.textContent = label;
+        const bottom = this.markedCard?.getAttribute("data-arbor-card-drop") === "bottom";
+        const edgeY = bottom ? target.bottom + 5 : target.top - 24;
+        this.dropLabelEl.setCssProps({
+          "--arbor-drop-label-x": `${target.left - stageRect.left + 8}px`,
+          "--arbor-drop-label-y": `${edgeY - stageRect.top}px`
+        });
+      }
+    }
     this.dragPreviewEl.setCssProps({
       "--arbor-drag-preview-x": `${Math.round(left)}px`,
-      "--arbor-drag-preview-y": `${Math.round(top)}px`
+      "--arbor-drag-preview-y": `${Math.round(top)}px`,
+      "--arbor-drag-hover-scale": String(scale),
+      "--arbor-drag-hover-opacity": scale <= .18 ? ".38" : "1"
     });
     this.dragPreviewEl.addClass("is-gathering");
   }
 
-  private cleanupDragPreview(): void {
+  private cleanupDragPreview(keepPreview = false): void {
     this.dragSourceEl?.removeEventListener("drag", this.sourceDragHandler);
     this.dragSourceEl = null;
     this.port.getDocument().removeEventListener("dragover", this.documentDragOverHandler);
@@ -453,16 +596,22 @@ export class DragDropController {
       this.dragPreviewFrame = null;
     }
 
-    this.dragPreviewEl?.remove();
+    if (!keepPreview) this.dragPreviewEl?.remove();
     this.dragPreviewEl = null;
     this.dragPreviewHead = null;
+    this.dropLabelEl?.remove();
+    this.dropLabelEl = null;
     this.dragLayers.clear();
     this.dragPreviewPoint = null;
     this.dragPreviewOffset = { x: 0, y: 0 };
     this.lastCardPointerPosition = null;
     this.port.getStage()?.removeClass("is-dragging");
-    this.port.getRoot().querySelectorAll(".is-drag-source").forEach((element) => {
-      element.classList.remove("is-drag-source");
+    if (!keepPreview) this.clearSourceMarks();
+  }
+
+  private clearSourceMarks(): void {
+    this.port.getRoot().querySelectorAll(".is-drag-source, .is-drop-receiving").forEach((element) => {
+      element.classList.remove("is-drag-source", "is-drop-receiving");
     });
   }
 

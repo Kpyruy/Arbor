@@ -660,7 +660,7 @@ export class ArborView extends FileView {
       },
       getColumnsRoot: () => this.columnsEl,
       getContext: () => this.viewContext,
-      getDragState: () => this.dragDropController.getDragState(),
+      isDragSource: id => this.dragDropController.isSource(id),
       usesTouchControls: () => this.usesTouchControls,
       selectBlock: (id, options) => this.selectBlock(id, options),
       consumeAutofocus: (session) => this.editor.consumeAutofocus(session),
@@ -672,7 +672,7 @@ export class ArborView extends FileView {
     this.overview = new TreeOverviewController({
       cardDrag: {
         enabled: () => this.plugin.settings.dragAndDrop && !this.usesTouchControls,
-        isSource: id => this.dragDropController.getDragState()?.branchIds.has(id) ?? false,
+        isSource: id => this.dragDropController.isSource(id),
         start: event => this.dragDropController.handleCardDragStart(event),
         over: (event, axis, reverse) => this.dragDropController.handleCardDragOver(event, axis, reverse),
         drop: event => runAsyncAction(this.dragDropController.handleCardDrop(event), error => this.reportActionError(error)),

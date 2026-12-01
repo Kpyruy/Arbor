@@ -2170,6 +2170,19 @@
 .arbor-view [data-arbor-card-drop="left"]::after { inset: 0 auto 0 0; width: 3px; }
 .arbor-view [data-arbor-card-drop="right"]::after { inset: 0 0 0 auto; width: 3px; }
 
+.arbor-view .arbor-drag-drop-label {
+  position: absolute;
+  top: clamp(4px, var(--arbor-drop-label-y, 0px), 100% - 24px);
+  left: clamp(4px, var(--arbor-drop-label-x, 0px), 100% - 76px);
+  z-index: 1;
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font: var(--font-semibold) var(--font-ui-small)/1.3 var(--font-interface);
+  white-space: nowrap;
+}
+
 .arbor-view .arbor-drag-preview {
   position: absolute;
   inset: 0;
@@ -2183,8 +2196,10 @@
   left: 0;
   transform-origin: top left;
   width: var(--arbor-drag-preview-width, auto);
-  transform: translate3d(var(--arbor-drag-preview-x, 0px), var(--arbor-drag-preview-y, 0px), 0) scale(var(--arbor-drag-preview-scale, 1));
-  transition: transform 55ms ease-out;
+  transform: translate3d(var(--arbor-drag-preview-x, 0px), var(--arbor-drag-preview-y, 0px), 0)
+    scale(calc(var(--arbor-drag-preview-scale, 1) * var(--arbor-drag-hover-scale, 1)));
+  opacity: var(--arbor-drag-hover-opacity, 1);
+  transition: transform 55ms ease-out, opacity 95ms ease-out;
   will-change: transform;
 }
 
@@ -2196,7 +2211,8 @@
   opacity: 1;
   filter: none;
   animation: none;
-  background-color: var(--background-secondary);
+  background-color: var(--arbor-drag-surface, var(--background-secondary));
+  border-color: var(--arbor-drag-border, var(--background-modifier-border));
   box-shadow: 0 16px 34px rgba(0, 0, 0, 0.28);
 }
 
@@ -2209,18 +2225,22 @@
   box-sizing: border-box;
   padding: 8px 11px;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--arbor-block-color, var(--interactive-accent)) 45%, var(--background-modifier-border));
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--background-secondary) 90%, var(--arbor-block-color, var(--interactive-accent)));
+  border: 1px var(--arbor-drag-border-style, solid) var(--arbor-drag-border, var(--background-modifier-border));
+  border-radius: var(--arbor-drag-radius, 10px);
+  background: var(--arbor-drag-surface, var(--background-secondary));
+  color: var(--arbor-drag-ink, var(--text-normal));
   transform-origin: top left;
   transform: translate3d(var(--arbor-layer-from-x), var(--arbor-layer-from-y), 0);
-  transition: transform var(--arbor-layer-duration) cubic-bezier(.2, .7, .25, 1);
+  opacity: var(--arbor-drag-hover-opacity, 1);
+  transition: transform var(--arbor-layer-duration) cubic-bezier(.2, .7, .25, 1), opacity 95ms ease-out;
 }
 
 .arbor-drag-preview.is-gathering .arbor-drag-stack-layer {
-  transform: translate3d(calc(var(--arbor-drag-preview-x) + var(--arbor-layer-offset-x)),
-    calc(var(--arbor-drag-preview-y) + var(--arbor-layer-offset-y)), 0)
-    scale(var(--arbor-layer-scale-x), var(--arbor-layer-scale-y));
+  --arbor-hover-scale: var(--arbor-drag-hover-scale, 1);
+  transform: translate3d(calc(var(--arbor-drag-preview-x) + var(--arbor-layer-offset-x) * var(--arbor-hover-scale)),
+    calc(var(--arbor-drag-preview-y) + var(--arbor-layer-offset-y) * var(--arbor-hover-scale)), 0)
+    scale(calc(var(--arbor-layer-scale-x) * var(--arbor-hover-scale)),
+      calc(var(--arbor-layer-scale-y) * var(--arbor-hover-scale)));
 }
 
 .arbor-drag-stack-title {
@@ -2232,10 +2252,16 @@
   transition: opacity 210ms ease-out;
 }
 
-.arbor-drag-preview.is-gathering .arbor-drag-stack-title { opacity: 0; }
+.arbor-drag-preview.is-gathering:not(.is-settling) .arbor-drag-stack-title { opacity: 0; }
+.arbor-drag-preview.is-settling :is(.arbor-drag-preview-head, .arbor-drag-stack-layer) {
+  transform: var(--arbor-settlement-transform);
+  opacity: var(--arbor-settlement-opacity, 1);
+  transition: none;
+}
+.arbor-view :is(.arbor-card, .arbor-overview-card).is-drop-receiving { transition: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .arbor-drag-preview-head, .arbor-drag-stack-layer, .arbor-drag-stack-title { transition: none; }
+  .arbor-view .arbor-drag-preview, .arbor-drag-preview-head, .arbor-drag-stack-layer, .arbor-drag-stack-title { transition: none; }
 }
 
 .arbor-drag-preview .arbor-card-content {

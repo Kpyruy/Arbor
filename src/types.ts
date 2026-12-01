@@ -198,6 +198,7 @@ export interface ArborSettings {
   maxZoomLevel: number;
   previewSnippetLength: number;
   dragAndDrop: boolean;
+  showAllDropLabels: boolean;
   dimNonPathBlocks: boolean;
   enableCtrlWheelZoom: boolean;
   autoOpenManagedNotes: boolean;

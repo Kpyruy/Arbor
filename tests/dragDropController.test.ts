@@ -159,7 +159,7 @@ describe("DragDropController", () => {
     const stage = {
       addClass: vi.fn(),
       removeClass: removeStageClass,
-      createDiv: () => ({ setCssProps: vi.fn(), createDiv: () => ({ appendChild: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }) }), remove: vi.fn() }),
+      createDiv: () => ({ setCssProps: vi.fn(), createDiv: () => ({ appendChild: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0 }), remove: vi.fn() }), remove: vi.fn() }),
       querySelectorAll: () => [],
       getBoundingClientRect: () => ({ left: 0, top: 0 })
     } as unknown as HTMLElement;
