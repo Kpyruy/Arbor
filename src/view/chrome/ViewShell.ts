@@ -19,6 +19,7 @@ import { OutputProfileLabel } from "./OutputProfileLabel";
 import { MobileViewportController } from "./MobileViewportController";
 import { mobileViewportHeight } from "./mobileViewportGeometry";
 import type { HistoryDirection } from "../navigation/NavigationHistory";
+import type { BatchAction } from "../selection/BatchActionsController";
 
 export interface ShellElements {
   readonly root: HTMLElement;
@@ -341,6 +342,41 @@ export class ViewShell {
       menu.showAtPosition({ x: rect.left, y: rect.top }, add.ownerDocument);
     });
     button("Block menu", "ellipsis", () => this.port.dock.openBlockMenu(), !id);
+  }
+
+  syncBatchActions(count: number, active: boolean, busy: boolean, editableProfile: boolean,
+    action: (type: BatchAction | "done") => void): void {
+    const body = this.elements.bodyEl;
+    if (!body) return;
+    let bar = body.querySelector<HTMLElement>(".arbor-batch-actions");
+    if (!active || this.port.read.getMode() === "output") { bar?.remove(); return; }
+    if (!bar) {
+      bar = body.createDiv({ cls: "arbor-batch-actions", attr: { role: "group", "aria-label": "Multi-block selection" } });
+      bar.createSpan({ cls: "arbor-batch-count", attr: { role: "status" } });
+      for (const [type, icon, label] of [
+        ["move", "move", "Move selected subtrees…"], ["duplicate", "copy-plus", "Duplicate selected subtrees"],
+        ["delete", "trash-2", "Delete selected subtrees…"], ["include", "eye", "Include selected blocks"],
+        ["exclude", "eye-off", "Exclude selected blocks"], ["done", "check", "Done selecting blocks"]
+      ] as const) {
+        const button = bar.createEl("button", { attr: { type: "button", "data-batch-action": type, "aria-label": label, title: label } });
+        setIcon(button, icon);
+        button.addEventListener("click", () => action(type));
+      }
+      bar.addEventListener("keydown", event => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        action("done");
+      });
+    }
+    const status = bar.querySelector<HTMLElement>(".arbor-batch-count")!;
+    const label = count ? `${count} selected` : "Select blocks";
+    if (status.textContent !== label) status.setText(label);
+    bar.querySelectorAll<HTMLButtonElement>("button").forEach(button => {
+      const type = button.dataset.batchAction;
+      button.disabled = type !== "done" && (busy || !count);
+      button.hidden = (type === "include" || type === "exclude") && !editableProfile;
+    });
   }
 
   syncBanner(): void {

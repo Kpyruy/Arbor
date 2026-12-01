@@ -327,6 +327,7 @@ export class BranchRenderer {
 
     const card = cardsEl.createDiv({ cls: "arbor-card" });
     card.tabIndex = 0;
+    card.setAttribute("role", "button");
     card.dataset.nodeKey = key;
     card.addEventListener("pointerdown", (event) => this.port.events.pointer(blockId, event.clientX, event.clientY));
     card.addEventListener("mousedown", (event) => this.port.events.pointer(blockId, event.clientX, event.clientY));

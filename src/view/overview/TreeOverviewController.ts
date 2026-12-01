@@ -20,6 +20,8 @@ export interface TreeOverviewPort {
     end(): void;
   };
   getFocusRootId?(): BranchBlockId | null;
+  handleBatchClick?(event: MouseEvent, id: BranchBlockId): boolean;
+  isBatchSelecting?(): boolean;
   read: ViewReadPort;
   editor: EditorPort;
   markdown: MarkdownPort;
@@ -174,6 +176,7 @@ export class TreeOverviewController {
       card.addEventListener("pointerdown", (event) => event.stopPropagation());
       card.addEventListener("click", (event) => {
         if (this.port.tryHandleCardLink(event, card)) return;
+        if (this.port.handleBatchClick?.(event, node.id)) return;
         event.stopPropagation();
         if ((event.target as HTMLElement).closest("a, button, input, textarea")) {
           return;
@@ -184,7 +187,7 @@ export class TreeOverviewController {
         this.port.tryHandleCardLink(event, card);
       });
       card.addEventListener("dblclick", (event) => {
-        if (findRenderedCardLink(event.target, card)) return;
+        if (this.port.isBatchSelecting?.() || findRenderedCardLink(event.target, card)) return;
         event.stopPropagation();
         this.port.editor.beginEditingBlock(node.id, "overview");
       });

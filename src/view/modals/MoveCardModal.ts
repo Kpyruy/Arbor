@@ -1,15 +1,15 @@
 import { FuzzySuggestModal, type App } from "obsidian";
 import type { BranchBlockId } from "../../types";
 
-type MoveDestination = { id: BranchBlockId; label: string };
+type MoveDestination<Id> = { id: Id; label: string };
 
-export class MoveCardModal extends FuzzySuggestModal<MoveDestination> {
-  constructor(app: App, private readonly destinations: MoveDestination[], private readonly move: (id: BranchBlockId) => void) {
+export class MoveCardModal<Id extends BranchBlockId | null> extends FuzzySuggestModal<MoveDestination<Id>> {
+  constructor(app: App, private readonly destinations: MoveDestination<Id>[], private readonly move: (id: Id) => void) {
     super(app);
     this.setPlaceholder("Move as a child of…");
   }
 
-  getItems(): MoveDestination[] { return this.destinations; }
-  getItemText(item: MoveDestination): string { return item.label; }
-  onChooseItem(item: MoveDestination): void { this.move(item.id); }
+  getItems(): MoveDestination<Id>[] { return this.destinations; }
+  getItemText(item: MoveDestination<Id>): string { return item.label; }
+  onChooseItem(item: MoveDestination<Id>): void { this.move(item.id); }
 }

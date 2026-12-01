@@ -39,6 +39,7 @@ export interface ViewMenusPort {
   startActiveZoom?(id: BranchBlockId): void;
   focusOverviewBranch?(id: BranchBlockId): Promise<void>;
   moveCardTo?(id: BranchBlockId): void;
+  selectBlocks?(): void;
   pasteContentIntoCard(id: BranchBlockId): Promise<void>;
   hasRetainedIncomingContent(): boolean;
   recoverIncomingContent(): void;
@@ -107,6 +108,9 @@ export class ViewMenus {
     menu.addItem((item) =>
       item.setTitle("Search blocks").setIcon("search").onClick(() => this.port.openSearchOverlay())
     );
+    if (this.port.selectBlocks && this.port.read.getMode() !== "output") {
+      menu.addItem(item => item.setTitle("Select blocks").setIcon("square-dashed").onClick(() => this.port.selectBlocks?.()));
+    }
     for (const [label, icon, factor] of [["Zoom in", "zoom-in", 1.15], ["Zoom out", "zoom-out", 1 / 1.15]] as const) {
       menu.addItem((item) =>
         item.setTitle(label).setIcon(icon).onClick(() => {

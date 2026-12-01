@@ -356,7 +356,7 @@ export class DocumentController {
     }, createDefaultOutputState());
   }
 
-  async applyOutputMutation(label: string, mutate: (profile: ArborOutputProfile) => ArborOutputProfile): Promise<void> {
+  async applyOutputMutation(label: string, mutate: (profile: ArborOutputProfile, metadata: BranchTreeMetadata) => ArborOutputProfile | null): Promise<void> {
     if (!this.state || this.state.outputError) return;
     await this.afterEditor(label, async lifetime => {
       if (this.state!.outputError) return;
@@ -364,7 +364,8 @@ export class DocumentController {
       const candidate = deepClone(this.state!);
       const active = getActiveOutputProfile(candidate.outputState);
       if (active.id === FULL_OUTPUT_PROFILE_ID) return;
-      const updated = mutate(deepClone(active));
+      const updated = mutate(deepClone(active), candidate.metadata);
+      if (!updated) return;
       candidate.outputState.profiles = candidate.outputState.profiles.map(profile => profile.id === active.id ? updated : profile);
       if (!await this.writeCandidate(lifetime, candidate)) return;
       this.history.push(label, before.metadata, before.outputState, before.selectedBlockId);

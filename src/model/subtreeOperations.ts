@@ -24,6 +24,10 @@ export function normalizeSelectionRoots(metadata: BranchTreeMetadata, ids: reado
   return collectSelection(metadata, ids).roots.map(block => block.id);
 }
 
+export function getSelectedSubtreeIds(metadata: BranchTreeMetadata, ids: readonly BranchBlockId[]): ReadonlySet<BranchBlockId> {
+  return collectSelection(metadata, ids).covered;
+}
+
 export function cloneSubtrees(metadata: BranchTreeMetadata, ids: readonly BranchBlockId[], createId: () => BranchBlockId) {
   return cloneSubtreeBlocks(collectSelection(metadata, ids).blocks, createId);
 }

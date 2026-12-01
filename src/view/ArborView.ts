@@ -21,6 +21,10 @@ import type ArborPlugin from "../main";
 import { setBlockColor } from "../model/blockAppearance";
 import { syncCardColour } from "./appearance/cardColours";
 import { BlockColorModal } from "./modals/BlockColorModal";
+import { getSelectedSubtreeIds } from "../model/subtreeOperations";
+import { BatchActionsController, type BatchAction } from "./selection/BatchActionsController";
+import { BlockSelectionController } from "./selection/BlockSelectionController";
+import { SelectionMarquee } from "./selection/SelectionMarquee";
 import {
   addChild,
   addRootBlock,
@@ -51,11 +55,11 @@ import {
   BranchTreeMutationResult,
   ArborPresentationMode,
   ArborOverviewOrientation,
-  ArborOutputProfile,
   ArborOutputState,
   ArborSettings
 } from "../types";
 import {
+  FULL_OUTPUT_PROFILE_ID,
   createDefaultOutputState,
   getActiveOutputProfile,
   resolveOutputStates,
@@ -142,6 +146,17 @@ export class ArborView extends FileView {
   private readonly attachments: EditorAttachments;
   private readonly navigationController: NavigationController;
   private readonly navigationHistory: NavigationHistoryController;
+  private readonly blockSelection = new BlockSelectionController();
+  private readonly selectionMarquee = new SelectionMarquee();
+  private readonly batchActions = new BatchActionsController({
+    getState: () => this.state,
+    mutateTree: (label, mutate, focus, committed) => this.applyMutation(label, mutate, focus, committed),
+    mutateProfile: (label, mutate) => this.applyOutputMutation(label, mutate),
+    confirmDelete: count => new ArborConfirmModal(this.app, "Delete selected subtrees?",
+      `Delete ${count} ${count === 1 ? "block" : "blocks"}, including descendants?`, "Delete").waitForChoice(),
+    notify: message => { new Notice(message); },
+    changed: () => this.syncBlockSelection()
+  });
   private readonly cardLinks: CardLinkController;
   private readonly headingLinks: HeadingLinkController;
   private readonly localHeadingLinks: LocalHeadingLinks;
@@ -666,7 +681,7 @@ export class ArborView extends FileView {
         keyDown: (event) => this.handleCardKeyDown(event),
         pointer: (id, x, y) => this.dragDropController.rememberCardPointerPosition(id, x, y),
         hover: (id) => this.setHoveredBlock(id),
-        dragStart: (event) => this.dragDropController.handleCardDragStart(event),
+        dragStart: (event) => this.handleBatchAwareDragStart(event),
         dragEnd: () => this.dragDropController.handleCardDragEnd(),
         dragOver: (event) => this.dragDropController.handleCardDragOver(event),
         drop: (event) => runAsyncAction(this.dragDropController.handleCardDrop(event), error => this.reportActionError(error)),
@@ -685,10 +700,12 @@ export class ArborView extends FileView {
       setCollapsedState: (id, collapsed) => this.setCollapsedState(id, collapsed)
     });
     this.overview = new TreeOverviewController({
+      handleBatchClick: (event, id) => this.handleBatchClick(event, id),
+      isBatchSelecting: () => this.blockSelection.active,
       cardDrag: {
         enabled: () => this.plugin.settings.dragAndDrop && !this.usesTouchControls,
         isSource: id => this.dragDropController.isSource(id),
-        start: event => this.dragDropController.handleCardDragStart(event),
+        start: event => this.handleBatchAwareDragStart(event),
         over: (event, axis, reverse) => this.dragDropController.handleCardDragOver(event, axis, reverse),
         drop: event => runAsyncAction(this.dragDropController.handleCardDrop(event), error => this.reportActionError(error)),
         end: () => this.dragDropController.handleCardDragEnd()
@@ -832,6 +849,7 @@ export class ArborView extends FileView {
       () => this.file?.basename ?? ""
     );
     this.menus = new ViewMenus({
+      selectBlocks: () => this.startBlockSelection(),
       startActiveZoom: id => this.startActiveZoom(id),
       focusOverviewBranch: id => this.focusOverviewBranch(id),
       moveCardTo: id => this.openMoveCardPicker(id),
@@ -948,6 +966,71 @@ export class ArborView extends FileView {
       if (!this.isSameLoadedFile(identity)) return;
       runAsyncAction(this.dragDropController.moveUnder(sourceId, targetId), error => this.reportActionError(error));
     }).open();
+  }
+
+  private startBlockSelection(): void {
+    if (!this.state || this.presentationMode === "output" || this.blockSelection.explicit) return;
+    this.blockSelection.start();
+    this.syncBlockSelection();
+  }
+
+  private finishBlockSelection(): void {
+    this.selectionMarquee?.cancel();
+    if (!this.blockSelection?.active) return;
+    this.blockSelection.clear();
+    this.syncBlockSelection();
+  }
+
+  private syncBlockSelection(): void {
+    if (!this.blockSelection) return;
+    const state = this.state;
+    if (state && this.blockSelection.getIds().size) {
+      this.blockSelection.reconcile(new Set(state.metadata.blocks.map(block => block.id)));
+    }
+    const ids = this.blockSelection.getIds();
+    const selector = this.blockSelection.active
+      ? ".arbor-card[data-block-id], .arbor-overview-surface:not(.is-staging) .arbor-overview-card[data-block-id]"
+      : ".is-batch-selected";
+    this.contentEl.querySelectorAll<HTMLElement>(selector).forEach(card => {
+      const selected = ids.has(card.dataset.blockId ?? "");
+      card.toggleClass("is-batch-selected", selected);
+      if (selected) card.setAttribute("aria-pressed", "true");
+      else card.removeAttribute("aria-pressed");
+    });
+    const editable = Boolean(state && !state.outputError && getActiveOutputProfile(state.outputState).id !== FULL_OUTPUT_PROFILE_ID);
+    this.shell?.syncBatchActions?.(ids.size, this.blockSelection.active, this.batchActions.busy, editable, action => this.handleBatchAction(action));
+  }
+
+  private handleBatchAction(action: BatchAction | "done"): void {
+    if (action === "done") {
+      const focus = this.bodyEl?.querySelector(".arbor-batch-actions")?.contains(this.contentEl.ownerDocument.activeElement);
+      this.finishBlockSelection();
+      if (focus) this.getHistoryCameraElements().viewport?.focus({ preventScroll: true });
+      return;
+    }
+    const identity = this.documentController.getLoadedFileIdentity();
+    const state = this.state;
+    const ids = [...this.blockSelection.getIds()];
+    if (!identity || !state || !ids.length || this.batchActions.busy) return;
+    const revision = this.blockSelection.revision;
+    const current = () => this.isSameLoadedFile(identity) && this.blockSelection.revision === revision && this.presentationMode !== "output";
+    const run = (target?: BranchBlockId | null) => runAsyncAction(
+      this.batchActions.run(action, ids, current, () => this.finishBlockSelection(), target), error => this.reportActionError(error));
+    if (action !== "move") { run(); return; }
+    const excluded = getSelectedSubtreeIds(state.metadata, ids);
+    const candidates = state.metadata.blocks.filter(block => !excluded.has(block.id)).map(block => ({
+      id: block.id,
+      label: getActivePath(state.metadata, block.id).map(item => extractPathLabel(item.content, {
+        preferredPrefix: this.plugin.settings.breadcrumbLabelPreferredPrefix,
+        fallback: this.plugin.settings.breadcrumbLabelFallback
+      }) || "Untitled block").join(" / ")
+    }));
+    new MoveCardModal(this.app, [{ id: null, label: "Top level" }, ...candidates], run).open();
+  }
+
+  private handleBatchAwareDragStart(event: DragEvent): void {
+    if (this.blockSelection.active) event.preventDefault();
+    else this.dragDropController.handleCardDragStart(event);
   }
 
   private teardownShell(): void {
@@ -1302,6 +1385,7 @@ export class ArborView extends FileView {
 
   private beginLoad(): number {
     const generation = ++this.loadGeneration;
+    this.finishBlockSelection();
     this.navigationHistory?.reset();
     this.documentController.invalidateLoad();
     this.overview.invalidate();
@@ -1313,6 +1397,7 @@ export class ArborView extends FileView {
   }
 
   private invalidatePendingLoads(): void {
+    this.finishBlockSelection();
     this.navigationHistory?.reset();
     this.ingestion?.cancelPending();
     this.ingestionRouting?.clearGesture();
@@ -1502,6 +1587,7 @@ export class ArborView extends FileView {
     const loadedFileIdentity = this.documentController.getLoadedFileIdentity();
     runAsyncAction(this.commitEditIfNeeded().then(() => {
       if (!this.isSameLoadedFile(loadedFileIdentity)) return;
+      this.finishBlockSelection();
       this.overview.requestCenterOnNextRender();
       this.ingestion.cancelPending();
       this.ingestionRouting.clearGesture();
@@ -1516,6 +1602,7 @@ export class ArborView extends FileView {
     const loadedFileIdentity = this.documentController.getLoadedFileIdentity();
     runAsyncAction(this.commitEditIfNeeded().then(() => {
       if (!this.isSameLoadedFile(loadedFileIdentity)) return;
+      this.finishBlockSelection();
       this.ingestion.cancelPending();
       this.ingestionRouting.clearGesture();
       this.dragDropController.reset();
@@ -1525,6 +1612,7 @@ export class ArborView extends FileView {
   }
 
   openOutputPreview(): void {
+    this.finishBlockSelection();
     this.navigationHistory.interrupt();
     this.activeZoom.disable();
     this.dragDropController.reset();
@@ -1909,6 +1997,7 @@ export class ArborView extends FileView {
   private async restoreNavigationCheckpoint(checkpoint: NavigationCheckpoint, current: () => boolean): Promise<boolean> {
     const identity = this.documentController.getLoadedFileIdentity();
     if (!identity || !this.state || !getBlock(this.state.metadata, checkpoint.blockId) || !current()) return false;
+    if (checkpoint.mode !== this.presentationMode) this.finishBlockSelection();
     this.headingLinks.cancelPending();
     this.dragDropController.reset();
     this.zoomController.clearOverviewZoomFrame();
@@ -2051,6 +2140,7 @@ export class ArborView extends FileView {
       this.preview.hide();
       await this.overview.syncTreeOverview();
       if (isCurrent()) {
+        this.syncBlockSelection();
         this.dragDropController.animatePlacement(!this.activeZoom.isEnabled());
         this.activeZoom.schedule();
       }
@@ -2068,6 +2158,7 @@ export class ArborView extends FileView {
     const preservedSceneWidth = this.armSceneWidthForPendingScroll(columns.length);
     await this.branchRenderer.syncColumns(columns, this.viewContext);
     if (!isCurrent()) return;
+    this.syncBlockSelection();
     this.alignColumnsToActivePath();
     await this.preview.syncPreview(this.viewContext);
     if (!isCurrent()) return;
@@ -2199,6 +2290,7 @@ export class ArborView extends FileView {
   }
 
   private bindBranchViewport(viewport: HTMLElement): () => void {
+    const clearSelection = (event: MouseEvent) => this.clearBatchSelectionFromBackground(event, true);
     const dragOver = (event: DragEvent) => this.dragDropController.handleViewportDragOver(event);
     const wheel = (event: WheelEvent) => routeBranchViewportWheel(
       event, viewport, this.branchRenderer,
@@ -2212,6 +2304,7 @@ export class ArborView extends FileView {
     const pointerUp = (event: PointerEvent) => this.handleViewportPointerUp(event, viewport);
     const lostPointerCapture = (event: PointerEvent) => this.handleViewportPointerCaptureLost(event, viewport);
     viewport.addEventListener("dragover", dragOver);
+    viewport.addEventListener("click", clearSelection);
     viewport.addEventListener("wheel", wheel, { passive: false });
     viewport.addEventListener("keydown", keyDown);
     viewport.addEventListener("pointerdown", pointerDown);
@@ -2222,6 +2315,7 @@ export class ArborView extends FileView {
     const disposeTouch = this.touchController.bindBranchTouch(viewport);
     return () => {
       viewport.removeEventListener("dragover", dragOver);
+      viewport.removeEventListener("click", clearSelection);
       viewport.removeEventListener("wheel", wheel);
       viewport.removeEventListener("keydown", keyDown);
       viewport.removeEventListener("pointerdown", pointerDown);
@@ -2234,10 +2328,24 @@ export class ArborView extends FileView {
   }
 
   private bindOverviewViewport(viewport: HTMLElement): () => void {
-    const pointerDown = (event: PointerEvent) => this.handleOverviewPointerDown(event);
-    const pointerMove = (event: PointerEvent) => this.handleOverviewPointerMove(event);
-    const pointerUp = (event: PointerEvent) => this.handleOverviewPointerUp(event);
-    const lostPointerCapture = () => this.cleanupOverviewPan();
+    const clearSelection = (event: MouseEvent) => this.clearBatchSelectionFromBackground(event);
+    const pointerDown = (event: PointerEvent) => {
+      if (this.blockSelection.explicit && this.selectionMarquee.start(viewport, event)) return;
+      this.handleOverviewPointerDown(event);
+    };
+    const pointerMove = (event: PointerEvent) => {
+      if (!this.selectionMarquee.move(event)) this.handleOverviewPointerMove(event);
+    };
+    const pointerUp = (event: PointerEvent) => {
+      const cards = Array.from(this.overview.getElements().surface?.querySelectorAll<HTMLElement>(".arbor-overview-card") ?? []);
+      const result = this.selectionMarquee.finish(event, cards);
+      if (!result) { this.handleOverviewPointerUp(event); return; }
+      if (result.ids) { this.blockSelection.replace(result.ids); this.syncBlockSelection(); }
+    };
+    const lostPointerCapture = (event: PointerEvent) => {
+      if (event.target === viewport) this.selectionMarquee.cancel();
+      this.cleanupOverviewPan();
+    };
     const wheel = (event: WheelEvent) => this.handleOverviewWheel(event);
     const keyDown = (event: KeyboardEvent) => this.handleOverviewKeyDown(event);
     viewport.addEventListener("pointerdown", pointerDown);
@@ -2245,6 +2353,7 @@ export class ArborView extends FileView {
     viewport.addEventListener("pointerup", pointerUp);
     viewport.addEventListener("pointercancel", pointerUp);
     viewport.addEventListener("lostpointercapture", lostPointerCapture);
+    viewport.addEventListener("click", clearSelection);
     viewport.addEventListener("wheel", wheel, { passive: false });
     viewport.addEventListener("keydown", keyDown);
     const disposeTouch = this.touchController.bindOverviewTouch(viewport);
@@ -2254,9 +2363,11 @@ export class ArborView extends FileView {
       viewport.removeEventListener("pointerup", pointerUp);
       viewport.removeEventListener("pointercancel", pointerUp);
       viewport.removeEventListener("lostpointercapture", lostPointerCapture);
+      viewport.removeEventListener("click", clearSelection);
       viewport.removeEventListener("wheel", wheel);
       viewport.removeEventListener("keydown", keyDown);
       disposeTouch();
+      this.selectionMarquee.cancel();
       this.cleanupOverviewPan();
     };
   }
@@ -2282,6 +2393,7 @@ export class ArborView extends FileView {
   }
 
   private handleOverviewKeyDown(event: KeyboardEvent): void {
+    if (this.handleBatchSelectionKey(event)) return;
     if (this.handleNavigationHistoryShortcut(event)) return;
     this.navigationController.handleOverviewKeyDown(event);
   }
@@ -2387,10 +2499,47 @@ export class ArborView extends FileView {
   }
 
   private handleCardClick(event: MouseEvent): void {
+    const id = (event.currentTarget as HTMLElement).dataset.blockId;
+    if (id && this.handleBatchClick(event, id)) return;
     this.navigationController.handleCardClick(event);
   }
 
+  private handleBatchClick(event: MouseEvent, id: BranchBlockId): boolean {
+    if ((event.target as Element | null)?.closest?.("a, input, textarea, button, select, [contenteditable]")) return false;
+    if (!this.blockSelection.explicit && !event.ctrlKey && !event.metaKey) {
+      this.finishBlockSelection();
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    this.blockSelection.toggle(id, this.state?.selectedBlockId ?? null);
+    this.syncBlockSelection();
+    return true;
+  }
+
+  private clearBatchSelectionFromBackground(event: MouseEvent, clearInMode = (event as PointerEvent).pointerType === "touch"): void {
+    if (!this.blockSelection.active || (event.target as Element | null)?.closest?.(".arbor-card, .arbor-overview-card, button, a, textarea, input")) return;
+    if (!this.blockSelection.explicit) this.finishBlockSelection();
+    else if (clearInMode) { this.blockSelection.replace([]); this.syncBlockSelection(); }
+  }
+
+  private handleBatchSelectionKey(event: KeyboardEvent): boolean {
+    if ((event.target as Element | null)?.closest?.("a, input, textarea, button, select, [contenteditable]")) return false;
+    if (event.key === "Escape" && this.blockSelection.active) {
+      this.finishBlockSelection();
+    } else {
+      const card = (event.target as HTMLElement | null)?.closest?.<HTMLElement>(".arbor-card, .arbor-overview-card");
+      const id = card?.dataset.blockId;
+      if (!id || event.key !== " " || !(this.blockSelection.explicit || event.ctrlKey || event.metaKey)) return false;
+      if (!event.repeat) { this.blockSelection.toggle(id, this.state?.selectedBlockId ?? null); this.syncBlockSelection(); }
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
+
   private handleCardDoubleClick(event: MouseEvent): void {
+    if (this.blockSelection.active) return;
     this.navigationController.handleCardDoubleClick(event);
   }
 
@@ -2399,11 +2548,13 @@ export class ArborView extends FileView {
   }
 
   private handleCardKeyDown(event: KeyboardEvent): void {
+    if (this.handleBatchSelectionKey(event)) return;
     if (this.handleNavigationHistoryShortcut(event)) return;
     this.navigationController.handleCardKeyDown(event);
   }
 
   private handleViewportKeyDown(event: KeyboardEvent): void {
+    if (this.handleBatchSelectionKey(event)) return;
     if (this.handleNavigationHistoryShortcut(event)) return;
     this.navigationController.handleViewportKeyDown(event);
   }
@@ -2641,7 +2792,7 @@ export class ArborView extends FileView {
 
   private async applyOutputMutation(
     label: string,
-    mutate: (profile: ArborOutputProfile) => ArborOutputProfile
+    mutate: Parameters<DocumentController["applyOutputMutation"]>[1]
   ): Promise<void> {
     await this.awaitDeferredReload();
     await this.documentController.applyOutputMutation(label, mutate);
