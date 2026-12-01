@@ -3,7 +3,7 @@ import { getBlock, getChildren, getDescendantIds, moveBlockToParentAtIndex, setB
 import { findRenderedCardLink } from "../navigation/CardLinkController";
 import type { BranchBlockId, BranchColumnModel, BranchTreeMetadata, BranchTreeMutationResult } from "../../types";
 import type { ViewReadPort } from "../state/viewTypes";
-import { extractPathLabel, generateBlockId } from "../../utils";
+import { generateBlockId } from "../../utils";
 import { canMoveCard, resolveCardDropTarget } from "./cardDropTarget";
 
 export const ARBOR_CARD_DRAG_MIME = "application/x-arbor-card-move";
@@ -139,7 +139,7 @@ export class DragDropController {
 
     const branchIds = new Set([blockId, ...getDescendantIds(state.metadata, blockId)]);
     this.dragState = { draggedBlockId: blockId, branchIds };
-    this.startDragPreview(card, blockId, state.metadata, event);
+    this.startDragPreview(card, blockId, event);
     card.addClass("is-drag-source");
     this.port.getDocument().addEventListener("keydown", this.cancelOnEscape);
   }
@@ -283,7 +283,7 @@ export class DragDropController {
     return this.transparentDragImageEl;
   }
 
-  private startDragPreview(card: HTMLElement, blockId: BranchBlockId, tree: BranchTreeMetadata, event: DragEvent): void {
+  private startDragPreview(card: HTMLElement, blockId: BranchBlockId, event: DragEvent): void {
     const rememberedPointer = this.lastCardPointerPosition?.blockId === blockId ? this.lastCardPointerPosition : null;
     this.cleanupDragPreview();
 
@@ -293,12 +293,7 @@ export class DragDropController {
       return;
     }
 
-    const front = card.cloneNode(true) as HTMLElement;
-    front.removeAttribute("tabindex");
-    front.removeAttribute("data-block-id");
-    front.draggable = false;
-    front.classList.remove("is-drag-source", "is-hover-linked", "is-hover-linked-path");
-    front.classList.add("arbor-drag-preview-front");
+    const front = this.clonePreviewCard(card);
     this.copyCardSurface(front, card);
     const rect = card.getBoundingClientRect();
     this.dragPreviewSize = { width: rect.width, height: rect.height };
@@ -323,20 +318,23 @@ export class DragDropController {
         || bounds.bottom <= stageRect.top || bounds.top >= stageRect.bottom)) return [];
       return [{ id, child, bounds }];
     });
-    const blocks = new Map(tree.blocks.map(block => [block.id, block]));
     for (let index = visible.length - 1; index >= 0; index--) {
       const { id, child, bounds } = visible[index];
       const depth = Math.min(index + 1, MAX_STACK_LAYERS);
       const layer = preview.createDiv({ cls: "arbor-drag-stack-layer" });
-      layer.createSpan({ cls: "arbor-drag-stack-title", text: extractPathLabel(blocks.get(id)?.content ?? "", {
-        preferredPrefix: settings.breadcrumbLabelPreferredPrefix, fallback: settings.breadcrumbLabelFallback
-      }) });
+      layer.appendChild(this.clonePreviewCard(child));
       this.copyCardSurface(layer, child);
+      const naturalWidth = child.offsetWidth || bounds.width;
+      const naturalHeight = child.offsetHeight || bounds.height;
       layer.setCssProps({
         "--arbor-layer-from-x": `${bounds.left - stageRect.left}px`,
         "--arbor-layer-from-y": `${bounds.top - stageRect.top}px`,
         "--arbor-layer-width": `${bounds.width}px`,
         "--arbor-layer-height": `${bounds.height}px`,
+        "--arbor-layer-content-width": `${naturalWidth}px`,
+        "--arbor-layer-content-height": `${naturalHeight}px`,
+        "--arbor-layer-content-scale-x": String(bounds.width / naturalWidth),
+        "--arbor-layer-content-scale-y": String(bounds.height / naturalHeight),
         "--arbor-layer-offset-x": `${depth * 8 * direction}px`,
         "--arbor-layer-offset-y": `${depth * 6}px`,
         "--arbor-layer-scale-x": String((rect.width || bounds.width) / bounds.width),
@@ -375,6 +373,19 @@ export class DragDropController {
     // Commit the replicas' real start boxes before retargeting them to the moving head.
     head.getBoundingClientRect();
     this.scheduleDragPreviewPosition();
+  }
+
+  private clonePreviewCard(card: HTMLElement): HTMLElement {
+    const replica = card.cloneNode(true) as HTMLElement;
+    replica.removeAttribute("tabindex");
+    replica.removeAttribute("data-block-id");
+    replica.draggable = false;
+    replica.classList.remove("is-drag-source", "is-drop-receiving", "is-hover-linked", "is-hover-linked-path");
+    replica.classList.add("arbor-drag-preview-front");
+    // Keep visual replicas from reloading live frames or restarting media playback.
+    replica.querySelectorAll("iframe").forEach(frame => frame.remove());
+    replica.querySelectorAll("audio[autoplay], video[autoplay]").forEach(media => media.removeAttribute("autoplay"));
+    return replica;
   }
 
   private copyCardSurface(preview: HTMLElement, card: HTMLElement): void {
@@ -542,28 +553,32 @@ export class DragDropController {
     let top = this.dragPreviewPoint.y - stageRect.top - this.dragPreviewOffset.y;
     let scale = 1;
     const target = this.markedCard?.isConnected ? this.markedCard.getBoundingClientRect() : null;
-    if (target && stageRect.width > 0 && stageRect.height > 0) {
+    if (stageRect.width > 0 && stageRect.height > 0) {
       const depth = Math.min(this.dragLayers.size, MAX_STACK_LAYERS);
       const width = this.dragPreviewSize.width + depth * 8;
       const height = this.dragPreviewSize.height + depth * 6;
-      const gap = 12;
-      const horizontal = [stageRect.right - target.right, target.left - stageRect.left];
-      const vertical = [stageRect.bottom - target.bottom, target.top - stageRect.top];
-      const across = Math.min((Math.max(...horizontal) - gap * 2) / width, (stageRect.height - gap * 2) / height);
-      const down = Math.min((Math.max(...vertical) - gap * 2) / height, (stageRect.width - gap * 2) / width);
-      const maxScale = .68;
-      scale = Math.max(.12, Math.min(maxScale, Math.max(across, down)));
       const toward = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
-      if (across >= maxScale || across >= down) {
-        left = horizontal[0] >= horizontal[1] ? target.right - stageRect.left + gap : target.left - stageRect.left - gap - width * scale;
-        top = toward(this.dragPreviewPoint.y - stageRect.top - height * scale / 2, gap, stageRect.height - gap - height * scale);
-      } else {
-        top = vertical[0] >= vertical[1] ? target.bottom - stageRect.top + gap : target.top - stageRect.top - gap - height * scale;
-        left = toward(this.dragPreviewPoint.x - stageRect.left - width * scale / 2, gap, stageRect.width - gap - width * scale);
+      const rtl = this.port.read.getSettings().layoutDirection === "rtl";
+      if (target) {
+        const gap = 12;
+        const horizontal = [stageRect.right - target.right, target.left - stageRect.left];
+        const vertical = [stageRect.bottom - target.bottom, target.top - stageRect.top];
+        const across = Math.min((Math.max(...horizontal) - gap * 2) / width, (stageRect.height - gap * 2) / height);
+        const down = Math.min((Math.max(...vertical) - gap * 2) / height, (stageRect.width - gap * 2) / width);
+        const maxScale = .68;
+        scale = Math.max(.12, Math.min(maxScale, Math.max(across, down)));
+        if (across >= maxScale || across >= down) {
+          left = horizontal[0] >= horizontal[1] ? target.right - stageRect.left + gap : target.left - stageRect.left - gap - width * scale;
+          top = toward(this.dragPreviewPoint.y - stageRect.top - height * scale / 2, gap, stageRect.height - gap - height * scale);
+        } else {
+          top = vertical[0] >= vertical[1] ? target.bottom - stageRect.top + gap : target.top - stageRect.top - gap - height * scale;
+          left = toward(this.dragPreviewPoint.x - stageRect.left - width * scale / 2, gap, stageRect.width - gap - width * scale);
+        }
+        if (rtl) left += depth * 8 * scale;
       }
-      left = toward(left, 0, stageRect.width - width * scale);
+      const stackStart = rtl ? depth * 8 * scale : 0;
+      left = toward(left, stackStart, stageRect.width - width * scale + stackStart);
       top = toward(top, 0, stageRect.height - height * scale);
-      if (this.port.read.getSettings().layoutDirection === "rtl") left += depth * 8 * scale;
     }
     if (this.dropLabelEl) {
       const label = this.markedCard?.getAttribute("data-arbor-drop-label") ?? "";

@@ -838,6 +838,9 @@ describe("content ingestion through production view/controller DOM routes", () =
       const layers = Array.from(test.root.querySelectorAll<HTMLElement>(".arbor-drag-stack-layer")).reverse();
       expect(ids.every(id => test.card(id).classList.contains("is-drag-source"))).toBe(true);
       expect(test.card("offscreen").classList.contains("is-drag-source")).toBe(true);
+      expect(layers.map(el => el.querySelector(".arbor-overview-card-content")?.innerHTML))
+        .toEqual(ids.map(id => test.card(id).querySelector(".arbor-overview-card-content")?.innerHTML));
+      expect(layers.some(el => el.querySelector("[data-block-id]"))).toBe(false);
       expect(layers.map(el => el.style.getPropertyValue("--arbor-layer-from-x"))).toEqual(["306px", "406px", "506px", "606px"]);
       expect(layers.map(el => el.style.getPropertyValue("--arbor-layer-from-y"))).toEqual(["110px", "200px", "290px", "380px"]);
       await test.view.renderNow();
@@ -845,6 +848,26 @@ describe("content ingestion through production view/controller DOM routes", () =
       test.win.matchMedia = () => ({ matches: true }) as MediaQueryList;
       test.win.document.dispatchEvent(new test.win.KeyboardEvent("keydown", { key: "Escape" }));
       expect(ids.some(id => test.card(id).classList.contains("is-drag-source"))).toBe(false);
+    } finally { await test.view.onClose(); }
+  });
+
+  it.each(["editor", "overview"] as const)("keeps a freely dragged preview inside the %s stage", async mode => {
+    const test = await ingestionHarness(mode);
+    try {
+      const source = test.card("leaf");
+      test.root.querySelector(mode === "editor" ? ".arbor-columns-stage" : ".arbor-overview-stage")!.getBoundingClientRect =
+        () => new test.win.DOMRect(50, 40, 800, 600);
+      source.getBoundingClientRect = () => new test.win.DOMRect(100, 90, 200, 80);
+      source.dispatchEvent(Object.assign(test.event("dragstart"), { clientX: 120, clientY: 115 }));
+      const preview = test.root.querySelector<HTMLElement>(".arbor-drag-preview")!;
+      const move = async (clientX: number, clientY: number) => {
+        source.dispatchEvent(Object.assign(test.event("drag"), { clientX, clientY }));
+        await test.settle();
+        return ["x", "y"].map(axis => preview.style.getPropertyValue(`--arbor-drag-preview-${axis}`));
+      };
+      expect(await move(-1000, -1000)).toEqual(["0px", "0px"]);
+      expect(await move(4000, 4000)).toEqual(["600px", "520px"]);
+      expect(test.writes).toEqual([]);
     } finally { await test.view.onClose(); }
   });
 
