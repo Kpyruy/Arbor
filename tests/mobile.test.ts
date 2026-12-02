@@ -86,7 +86,7 @@ describe("mobile interaction policy", () => {
     expect(compactBranchStyles).toContain("min-width: calc(100% * var(--bw-zoom));");
     expect(compactBranchStyles).toContain("gap: calc(12px * var(--bw-zoom));");
     expect(compactBranchStyles).toContain("padding: calc(16px * var(--bw-zoom));");
-    expect(compactBranchStyles).toContain("min-height: calc(100px * var(--bw-zoom));");
+    expect(compactBranchStyles).toContain("--arbor-card-floor: calc(100px * var(--bw-zoom));");
     expect(compactBranchStyles).toContain("font-size: calc(16px * var(--bw-content-zoom));");
   });
 

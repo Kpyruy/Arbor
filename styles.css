@@ -1842,8 +1842,9 @@
 }
 
 .arbor-card {
+  --arbor-card-floor: calc(var(--bw-card-min-height) * var(--bw-zoom));
   position: relative;
-  min-height: calc(var(--bw-card-min-height) * var(--bw-zoom));
+  min-height: var(--arbor-card-floor);
   padding: calc(12px * var(--bw-zoom)) calc(14px * var(--bw-zoom));
   cursor: pointer;
   outline: none;
@@ -3127,9 +3128,9 @@
 .arbor-view.is-compact .arbor-card-list { transform: none; gap: calc(12px * var(--bw-zoom)); transition: none; }
 .arbor-view.is-compact .arbor-card-list.is-rebinding { opacity: 1; filter: none; }
 .arbor-view.is-compact .arbor-card {
+  --arbor-card-floor: calc(100px * var(--bw-zoom));
   width: 100%;
   padding: calc(16px * var(--bw-zoom));
-  min-height: calc(100px * var(--bw-zoom));
   opacity: 0.85;
 }
 .arbor-view.is-compact .arbor-card.is-active { opacity: 1; }
@@ -3445,4 +3446,15 @@
   box-sizing: border-box;
   width: calc(var(--bw-card-width) * var(--bw-zoom));
   flex: 0 0 auto;
+}
+
+/* Off-path previews must not push the next row away from the active branch. */
+.arbor-view.is-vertical-branch .arbor-card:not(.is-active, .is-on-path, .is-editing) {
+  display: flex;
+  flex-direction: column;
+  max-height: var(--arbor-card-floor);
+}
+
+.arbor-view.is-vertical-branch .arbor-card.has-truncated-content:not(.is-active, .is-on-path, .is-editing) > .arbor-card-content {
+  mask-image: linear-gradient(to bottom, black calc(100% - 1.4em), transparent);
 }
