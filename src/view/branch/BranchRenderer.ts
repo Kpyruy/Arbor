@@ -8,6 +8,7 @@ import { getOutputCardPresentation, syncOutputCardPresentation } from "../output
 import { ViewWorkScope } from "../runtime/ViewWorkScope";
 import { syncCardColour } from "../appearance/cardColours";
 import { hasMeaningfulRenderedContent } from "../renderedContent";
+import { resolveBranchOrientation } from "../../branchOrientation";
 import type { BranchBlock, BranchBlockId, BranchColumnModel } from "../../types";
 import type { BranchViewContext, EditorPort, MarkdownPort, SelectionOptions, ViewReadPort } from "../state/viewTypes";
 
@@ -54,15 +55,15 @@ export interface BranchWheelActions {
 export function routeBranchViewportWheel(
   event: WheelEvent,
   viewport: HTMLElement,
-  renderer: Pick<BranchRenderer, "getColumnAtPointerX">,
+  renderer: Pick<BranchRenderer, "getColumnAtPointer">,
   read: ViewReadPort,
   actions: BranchWheelActions,
   compact: boolean
 ): void {
-  if (compact) {
-    return;
-  }
   const settings = read.getSettings();
+  const state = read.getState();
+  const vertical = resolveBranchOrientation(settings.branchOrientation, state?.metadata.branchOrientation) !== "horizontal";
+  if ((compact && !vertical) || (event.target as Element | null)?.closest?.("textarea")) return;
   if ((event.ctrlKey || event.metaKey) && settings.enableCtrlWheelZoom) {
     event.preventDefault();
     const factor = event.deltaY < 0 ? 1.06 : 1 / 1.06;
@@ -70,9 +71,9 @@ export function routeBranchViewportWheel(
     return;
   }
 
-  if (settings.activeCardHeightMode === "content") return;
+  if (!vertical && settings.activeCardHeightMode === "content") return;
 
-  const hoveredColumn = renderer.getColumnAtPointerX(event.clientX);
+  const hoveredColumn = renderer.getColumnAtPointer(vertical ? event.clientY : event.clientX, vertical ? "y" : "x");
   const wheelNavigation = resolveColumnWheelNavigation(
     event.deltaX,
     event.deltaY,
@@ -82,7 +83,6 @@ export function routeBranchViewportWheel(
   );
   if (wheelNavigation) {
     event.preventDefault();
-    const state = read.getState();
     const columnTarget = state && hoveredColumn
       ? resolveColumnWheelTarget(state.metadata, state.selectedBlockId, hoveredColumn)
       : null;
@@ -98,7 +98,7 @@ export function routeBranchViewportWheel(
     return;
   }
 
-  if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.ctrlKey || event.metaKey) {
+  if (vertical || Math.abs(event.deltaY) <= Math.abs(event.deltaX) || event.ctrlKey || event.metaKey) {
     return;
   }
 
@@ -178,10 +178,10 @@ export class BranchRenderer {
     return this.currentColumnMap.get(key) ?? null;
   }
 
-  getColumnAtPointerX(clientX: number): BranchColumnModel | null {
+  getColumnAtPointer(position: number, axis: "x" | "y"): BranchColumnModel | null {
     for (const [columnKey, columnEl] of this.columnElementMap) {
       const bounds = columnEl.getBoundingClientRect();
-      if (clientX >= bounds.left && clientX <= bounds.right) {
+      if (axis === "x" ? position >= bounds.left && position <= bounds.right : position >= bounds.top && position <= bounds.bottom) {
         return this.currentColumnMap.get(columnKey) ?? null;
       }
     }

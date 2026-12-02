@@ -26,7 +26,7 @@ import { BatchActionsController, type BatchAction } from "./selection/BatchActio
 import { BlockSelectionController } from "./selection/BlockSelectionController";
 import { SelectionMarquee } from "./selection/SelectionMarquee";
 import { openBranchTransfer } from "./transfer/BranchTransferView";
-import { resolveBranchOrientation } from "../branchOrientation";
+import { getBranchAxes, resolveBranchOrientation } from "../branchOrientation";
 import { openBranchTemplates, openSaveBranchTemplate } from "./templates/branchTemplateActions";
 import {
   addChild,
@@ -478,7 +478,7 @@ export class ArborView extends FileView {
     this.ingestionRouting = new ContentIngestionRouting({
       getRoot: () => this.contentEl,
       getMode: () => this.presentationMode,
-      getOrientation: () => this.presentationMode === "overview" ? this.getOverviewOrientation() : "horizontal",
+      getOrientation: () => this.presentationMode === "overview" ? this.getOverviewOrientation() : this.getBranchOrientation(),
       getDirection: () => this.plugin.settings.layoutDirection,
       getSession: () => this.editor.getSession(),
       getNativeDraggable: () => getNativeDraggable((this.app as App & { dragManager?: unknown }).dragManager),
@@ -687,7 +687,10 @@ export class ArborView extends FileView {
         hover: (id) => this.setHoveredBlock(id),
         dragStart: (event) => this.handleBatchAwareDragStart(event),
         dragEnd: () => this.dragDropController.handleCardDragEnd(),
-        dragOver: (event) => this.dragDropController.handleCardDragOver(event),
+        dragOver: (event) => {
+          const axes = getBranchAxes(this.getBranchOrientation(), this.plugin.settings.layoutDirection);
+          this.dragDropController.handleCardDragOver(event, axes.siblings, axes.siblingSign === -1);
+        },
         drop: (event) => runAsyncAction(this.dragDropController.handleCardDrop(event), error => this.reportActionError(error)),
         columnDragOver: (event) => this.dragDropController.handleColumnDragOver(event),
         columnDrop: (event, column) => this.dragDropController.applyDrop(column, event)

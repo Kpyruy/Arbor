@@ -2,7 +2,7 @@ import { runAsyncAction } from "../runtime/asyncActions";
 import { getBlock, getChildren, getFirstChildBlock, getNextSibling, getParentBlock, getPreferredChildBlock, getPreviousSibling } from "../../model/tree";
 import { resolveBranchCardInteraction } from "../../cardInteraction";
 import { findRenderedCardLink } from "./CardLinkController";
-import { getChildArrowKey, getParentArrowKey } from "../../layoutDirection";
+import { getBranchDirectionKeys, resolveBranchOrientation } from "../../branchOrientation";
 import { resolveNumericChildTarget } from "../../numericNavigation";
 import { resolveOverviewArrowTarget } from "../../overviewNavigation";
 import { getOverviewDirectionKeys } from "../../overviewOrientation";
@@ -157,7 +157,7 @@ export class NavigationController {
   }
 
   handleCardKeyDown(event: KeyboardEvent): void {
-    if ((event.target as HTMLElement | null)?.closest?.("a")) return;
+    if (event.isComposing || (event.target as HTMLElement | null)?.closest?.("a, input, textarea, [contenteditable='true']")) return;
     event.stopPropagation();
     if (this.handleSearchShortcut(event) || this.handleHistoryShortcut(event) || event.altKey) return;
     const blockId = (event.currentTarget as HTMLElement).dataset.blockId;
@@ -174,9 +174,8 @@ export class NavigationController {
   }
 
   handleViewportKeyDown(event: KeyboardEvent): void {
-    if ((event.target as HTMLElement | null)?.closest?.("a")) return;
+    if (event.isComposing || (event.target as HTMLElement | null)?.closest?.("a, input, textarea, [contenteditable='true']")) return;
     if (this.handleSearchShortcut(event) || this.handleHistoryShortcut(event) || event.altKey) return;
-    if ((event.target as HTMLElement | null)?.closest("input, textarea")) return;
     const selectedBlockId = this.read.getState()?.selectedBlockId;
     if (!selectedBlockId) return;
     if ((event.ctrlKey || event.metaKey) && this.handleDirectionalCreateShortcut(event)) return;
@@ -228,8 +227,9 @@ export class NavigationController {
   private handleDirectionalCreateShortcut(event: KeyboardEvent): boolean {
     const state = this.read.getState();
     if (!state?.selectedBlockId) return false;
-    const direction = this.read.getSettings().layoutDirection;
-    const keys = getOverviewDirectionKeys(direction, this.read.getMode() === "overview" ? this.getOverviewOrientation() : "horizontal");
+    const keys = this.read.getMode() === "overview"
+      ? getOverviewDirectionKeys(this.read.getSettings().layoutDirection, this.getOverviewOrientation())
+      : this.getEditorDirectionKeys();
     if (event.key === keys.child) {
       event.preventDefault();
       runAsyncAction(this.actions.createChild());
@@ -252,16 +252,21 @@ export class NavigationController {
   }
 
   private handleEditorArrow(event: KeyboardEvent): boolean {
-    const direction = this.read.getSettings().layoutDirection;
-    if (event.key === "ArrowUp") this.selectPreviousSiblingBlock();
-    else if (event.key === "ArrowDown") this.selectNextSiblingBlock();
-    else if (event.key === getParentArrowKey(direction)) this.selectParentBlock();
-    else if (event.key === getChildArrowKey(direction)) this.selectPreferredChildBlock();
+    const keys = this.getEditorDirectionKeys();
+    if (event.key === keys.previous) this.selectPreviousSiblingBlock();
+    else if (event.key === keys.next) this.selectNextSiblingBlock();
+    else if (event.key === keys.parent) this.selectParentBlock();
+    else if (event.key === keys.child) this.selectPreferredChildBlock();
     else if (event.key === "Home") this.selectFirstSiblingBlock();
     else if (event.key === "End") this.selectLastSiblingBlock();
     else return false;
     event.preventDefault();
     return true;
+  }
+
+  private getEditorDirectionKeys() {
+    const settings = this.read.getSettings();
+    return getBranchDirectionKeys(resolveBranchOrientation(settings.branchOrientation, this.read.getState()?.metadata.branchOrientation), settings.layoutDirection);
   }
 
   private handleDeleteShortcut(event: KeyboardEvent): boolean {

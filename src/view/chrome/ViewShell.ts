@@ -3,6 +3,7 @@ import { Menu, Platform, setIcon } from "obsidian";
 import type { ArborLayoutDirection, ArborOverviewOrientation, ArborPresentationMode } from "../../types";
 import { getChildArrowIcon, getParentArrowIcon } from "../../layoutDirection";
 import { getOverviewDirectionKeys, type OverviewArrowKey } from "../../overviewOrientation";
+import { getBranchDirectionKeys, resolveBranchOrientation } from "../../branchOrientation";
 import {
   getNextSibling,
   getParentBlock,
@@ -294,9 +295,10 @@ export class ViewShell {
     dock.removeClass("is-editing");
     const id = state.selectedBlockId;
     const tree = state.metadata;
-    const direction = this.port.read.getSettings().layoutDirection;
-    const orientation = this.port.read.getMode() === "overview" ? this.port.getOverviewOrientation() : "horizontal";
-    const keys = getOverviewDirectionKeys(direction, orientation);
+    const { layoutDirection: direction, branchOrientation } = this.port.read.getSettings();
+    const overview = this.port.read.getMode() === "overview";
+    const orientation = overview ? this.port.getOverviewOrientation() : resolveBranchOrientation(branchOrientation, tree.branchOrientation);
+    const keys = overview ? getOverviewDirectionKeys(direction, orientation) : getBranchDirectionKeys(orientation, direction);
     const icons: Record<OverviewArrowKey, string> = {
       ArrowUp: "arrow-up", ArrowDown: "arrow-down", ArrowLeft: "arrow-left", ArrowRight: "arrow-right"
     };

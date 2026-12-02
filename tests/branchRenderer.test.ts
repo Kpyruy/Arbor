@@ -55,7 +55,7 @@ describe("routeBranchViewportWheel", () => {
     const state = fixtureLoaded(), preventDefault = vi.fn(), event = wheelEvent({ preventDefault });
     const actions = { selectBlock: vi.fn(), next: vi.fn(), previous: vi.fn(), updateZoomLevel: vi.fn() };
     const viewport = { clientWidth: 300, scrollWidth: 900, scrollBy: vi.fn() } as unknown as HTMLElement;
-    const renderer = { getColumnAtPointerX: () => buildColumnModels(state.metadata, state.selectedBlockId, 220)[1] };
+    const renderer = { getColumnAtPointer: () => buildColumnModels(state.metadata, state.selectedBlockId, 220)[1] };
     routeBranchViewportWheel(event, viewport, renderer, { getState: () => state, getSettings: () => settings, getMode: () => "editor", getFilePath: () => "fixture.md" }, actions, false);
     expect(preventDefault).not.toHaveBeenCalled();
     expect(actions.next).not.toHaveBeenCalled();
@@ -75,7 +75,7 @@ describe("routeBranchViewportWheel", () => {
       updateZoomLevel: vi.fn()
     };
     const viewport = { clientWidth: 300, scrollWidth: 300, scrollBy: vi.fn() } as unknown as HTMLElement;
-    const renderer = { getColumnAtPointerX: () => columns[2] };
+    const renderer = { getColumnAtPointer: () => columns[2] };
     const read = { getState: () => state, getSettings: fixtureSettings, getMode: () => "editor" as const, getFilePath: () => "fixture.md" };
 
     routeBranchViewportWheel(wheelEvent(), viewport, renderer, read, actions, false);
@@ -92,7 +92,7 @@ describe("routeBranchViewportWheel", () => {
     const updateZoomLevel = vi.fn();
     const actions = { selectBlock: vi.fn(), next: vi.fn(), previous: vi.fn(), updateZoomLevel };
     const viewport = { clientWidth: 300, scrollWidth: 300, scrollBy: vi.fn() } as unknown as HTMLElement;
-    const renderer = { getColumnAtPointerX: () => null };
+    const renderer = { getColumnAtPointer: () => null };
     const read = { getState: () => state, getSettings: fixtureSettings, getMode: () => "editor" as const, getFilePath: () => "fixture.md" };
 
     routeBranchViewportWheel(wheelEvent({ ctrlKey: true, deltaY: -120 }), viewport, renderer, read, actions, false);
@@ -106,7 +106,7 @@ describe("routeBranchViewportWheel", () => {
     const state = fixtureLoaded();
     const actions = { selectBlock: vi.fn(), next: vi.fn(), previous: vi.fn(), updateZoomLevel: vi.fn() };
     const viewport = { clientWidth: 300, scrollWidth: 300, scrollBy: vi.fn() } as unknown as HTMLElement;
-    const renderer = { getColumnAtPointerX: () => null };
+    const renderer = { getColumnAtPointer: () => null };
     const read = { getState: () => state, getSettings: fixtureSettings, getMode: () => "editor" as const, getFilePath: () => "fixture.md" };
 
     routeBranchViewportWheel(wheelEvent({ ctrlKey: true, deltaY: -120 }), viewport, renderer, read, actions, true);
