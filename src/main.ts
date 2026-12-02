@@ -18,6 +18,7 @@ import { buildBranchDocument } from "./storage/document";
 import { normalizeMetadata } from "./storage/serializer";
 import type { BranchTransferCoordinator } from "./storage/BranchTransferCoordinator";
 import { createVaultBranchTransfers } from "./storage/vaultBranchTransfers";
+import { BranchTemplateLibrary, type TemplateLibraryState } from "./templates/BranchTemplateLibrary";
 import { getReleaseNote, shouldShowReleaseNotice } from "./releaseNotice";
 import { ArborSettings } from "./types";
 import { normalizeOverviewOrientation } from "./overviewOrientation";
@@ -30,7 +31,7 @@ import {
   saveCustomTheme
 } from "./theme";
 import { ThemeStudioModal } from "./themeStudio";
-import { getNextNumberedName } from "./utils";
+import { deepClone, getNextNumberedName } from "./utils";
 import { ArborLoadingView } from "./view/ArborLoadingView";
 import { ArborView } from "./view/ArborView";
 import { DraftRecoveryStore } from "./view/editor/DraftRecoveryStore";
@@ -41,6 +42,7 @@ interface ArborPluginData {
   managedPaths: string[];
   nestedCleanExportPaths?: string[];
   lastSeenReleaseVersion?: string;
+  branchTemplates?: unknown;
 }
 
 export default class ArborPlugin extends Plugin {
@@ -58,10 +60,17 @@ export default class ArborPlugin extends Plugin {
   private transferCoordinator: BranchTransferCoordinator | null = null;
   private transferRecovery: Modal | null = null;
   private transferRecoveryActive = false;
+  private branchTemplateData: unknown;
+  private branchTemplates: BranchTemplateLibrary | null = null;
+  private pluginDataWrites: Promise<void> = Promise.resolve();
 
   getBranchTransfers(): BranchTransferCoordinator {
     const directory = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
     return this.transferCoordinator ??= createVaultBranchTransfers(this.app, directory);
+  }
+
+  getBranchTemplates(): BranchTemplateLibrary {
+    return this.branchTemplates ??= new BranchTemplateLibrary(this.branchTemplateData, data => this.savePluginData(data));
   }
 
   async onload(): Promise<void> {
@@ -89,10 +98,10 @@ export default class ArborPlugin extends Plugin {
       });
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
-      this.handleVaultDelete(file);
+      void this.handleVaultDelete(file).catch(error => console.error("[Arbor] Could not update stored paths", error));
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
-      this.handleVaultRename(file, oldPath);
+      void this.handleVaultRename(file, oldPath).catch(error => console.error("[Arbor] Could not update stored paths", error));
     }));
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       void this.handleFileOpen(file);
@@ -195,6 +204,8 @@ export default class ArborPlugin extends Plugin {
     this.managedNotePaths.clear();
     payload.managedPaths.forEach((path) => this.managedNotePaths.add(path));
     this.nestedCleanExportPaths = new Set(payload.nestedCleanExportPaths);
+    this.branchTemplateData = payload.branchTemplates;
+    this.branchTemplates = null;
   }
 
   async saveSettings(): Promise<void> {
@@ -954,7 +965,7 @@ export default class ArborPlugin extends Plugin {
     }
 
     const candidate = raw as Partial<ArborPluginData> & Record<string, unknown>;
-    if ("settings" in candidate || "managedPaths" in candidate) {
+    if ("settings" in candidate || "managedPaths" in candidate || "branchTemplates" in candidate) {
       return {
         settings: { ...DEFAULT_SETTINGS, ...((candidate.settings as Partial<ArborSettings>) ?? {}) },
         managedPaths: Array.isArray(candidate.managedPaths)
@@ -965,7 +976,8 @@ export default class ArborPlugin extends Plugin {
           : undefined,
         lastSeenReleaseVersion: typeof candidate.lastSeenReleaseVersion === "string"
           ? candidate.lastSeenReleaseVersion
-          : undefined
+          : undefined,
+        branchTemplates: candidate.branchTemplates
       };
     }
 
@@ -989,14 +1001,20 @@ export default class ArborPlugin extends Plugin {
     return candidate.layoutDirection;
   }
 
-  private async savePluginData(): Promise<void> {
-    const payload: ArborPluginData = {
-      settings: this.settings,
-      managedPaths: [...this.managedNotePaths].sort((left, right) => left.localeCompare(right)),
-      nestedCleanExportPaths: this.nestedCleanExportPaths.size ? [...this.nestedCleanExportPaths].sort() : undefined,
-      lastSeenReleaseVersion: this.lastSeenReleaseVersion
-    };
-    await this.saveData(payload);
+  private savePluginData(templates?: TemplateLibraryState): Promise<void> {
+    const write = this.pluginDataWrites.then(async () => {
+      const payload: ArborPluginData = {
+        settings: deepClone(this.settings),
+        managedPaths: [...this.managedNotePaths].sort((left, right) => left.localeCompare(right)),
+        nestedCleanExportPaths: this.nestedCleanExportPaths.size ? [...this.nestedCleanExportPaths].sort() : undefined,
+        lastSeenReleaseVersion: this.lastSeenReleaseVersion,
+        branchTemplates: templates ?? this.branchTemplateData
+      };
+      await this.saveData(payload);
+      if (templates !== undefined) this.branchTemplateData = templates;
+    });
+    this.pluginDataWrites = write.catch(() => undefined);
+    return write;
   }
 
   private async showReleaseNoticeIfNeeded(): Promise<void> {
@@ -1081,12 +1099,12 @@ export default class ArborPlugin extends Plugin {
     }
   }
 
-  private handleVaultDelete(file: TAbstractFile): void {
-    this.updateStoredPaths(file.path);
+  private handleVaultDelete(file: TAbstractFile): Promise<void> {
+    return this.updateStoredPaths(file.path);
   }
 
-  private handleVaultRename(file: TAbstractFile, oldPath: string): void {
-    this.updateStoredPaths(oldPath, file.path);
+  private handleVaultRename(file: TAbstractFile, oldPath: string): Promise<void> {
+    return this.updateStoredPaths(oldPath, file.path);
   }
 
   private handleFileMenu(menu: Menu, file: TAbstractFile, source: string): void {
@@ -1119,7 +1137,7 @@ export default class ArborPlugin extends Plugin {
     });
   }
 
-  private updateStoredPaths(oldPath: string, newPath?: string): void {
+  private async updateStoredPaths(oldPath: string, newPath?: string): Promise<void> {
     const prefix = `${oldPath}/`;
     let changed = false;
     for (const paths of [this.managedNotePaths, this.nestedCleanExportPaths]) {
@@ -1133,7 +1151,7 @@ export default class ArborPlugin extends Plugin {
     }
 
     if (changed) {
-      void this.savePluginData();
+      await this.savePluginData();
     }
   }
 
