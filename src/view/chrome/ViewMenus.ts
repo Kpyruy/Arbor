@@ -40,6 +40,8 @@ export interface ViewMenusPort {
   focusOverviewBranch?(id: BranchBlockId): Promise<void>;
   moveCardTo?(id: BranchBlockId): void;
   transferBranch?(id: BranchBlockId): void;
+  saveBranchTemplate?(id: BranchBlockId): void;
+  openBranchTemplates?(id?: BranchBlockId): void;
   selectBlocks?(): void;
   pasteContentIntoCard(id: BranchBlockId): Promise<void>;
   hasRetainedIncomingContent(): boolean;
@@ -111,6 +113,9 @@ export class ViewMenus {
     );
     if (this.port.selectBlocks && this.port.read.getMode() !== "output") {
       menu.addItem(item => item.setTitle("Select blocks").setIcon("square-dashed").onClick(() => this.port.selectBlocks?.()));
+    }
+    if (this.port.openBranchTemplates && this.port.read.getMode() !== "output") {
+      menu.addItem(item => item.setTitle("Branch templates…").setIcon("layout-template").onClick(() => this.port.openBranchTemplates?.()));
     }
     for (const [label, icon, factor] of [["Zoom in", "zoom-in", 1.15], ["Zoom out", "zoom-out", 1 / 1.15]] as const) {
       menu.addItem((item) =>
@@ -231,6 +236,12 @@ export class ViewMenus {
     if (this.port.transferBranch) menu.addItem(item => item.setTitle("Transfer branch to a new note…").setIcon("file-output")
       .setDisabled(this.port.read.getMode() === "output" || !state || !getBlock(state.metadata, blockId))
       .onClick(() => this.port.transferBranch?.(blockId)));
+    if (this.port.read.getMode() !== "output" && state && getBlock(state.metadata, blockId)) {
+      if (this.port.saveBranchTemplate) menu.addItem(item => item.setTitle("Save branch as template…").setIcon("bookmark-plus")
+        .onClick(() => this.port.saveBranchTemplate?.(blockId)));
+      if (this.port.openBranchTemplates) menu.addItem(item => item.setTitle("Insert from template…").setIcon("layout-template")
+        .onClick(() => this.port.openBranchTemplates?.(blockId)));
+    }
     menu.addItem(item => item.setTitle("Paste content into card").setIcon("clipboard-paste")
       .setDisabled(this.port.read.getMode() === "output" || !state || !getBlock(state.metadata, blockId))
       .onClick(() => runAsyncAction(this.port.pasteContentIntoCard(blockId), error => this.port.reportError("[Arbor] Paste failed", error))));

@@ -582,6 +582,10 @@ export default class ArborPlugin extends Plugin {
     this.addBranchCommand(COMMANDS.rebuildTree, "Rebuild tree from metadata", (view) => view.rebuildTreeFromMetadata());
     this.addBranchCommand(COMMANDS.undo, "Undo branch action", (view) => view.undo());
     this.addBranchCommand(COMMANDS.redo, "Redo branch action", (view) => view.redo());
+    this.addBranchCommand(COMMANDS.branchTemplates, "Open branch templates", view => {
+      view.openBranchTemplates();
+      return Promise.resolve();
+    });
   }
 
   private addBranchCommand(id: string, name: string, callback: (view: ArborView) => Promise<void>): void {

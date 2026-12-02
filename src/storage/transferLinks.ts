@@ -25,7 +25,7 @@ function validRange(text: string, edit: TransferReference | LinkReplacement): bo
     && text.slice(edit.start, edit.end) === edit.before;
 }
 
-function escapedAt(text: string, offset: number): boolean {
+export function escapedAt(text: string, offset: number): boolean {
   let backslashes = 0;
   while (offset > 0 && text[--offset] === "\\") backslashes++;
   return backslashes % 2 === 1;

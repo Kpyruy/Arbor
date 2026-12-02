@@ -26,6 +26,7 @@ import { BatchActionsController, type BatchAction } from "./selection/BatchActio
 import { BlockSelectionController } from "./selection/BlockSelectionController";
 import { SelectionMarquee } from "./selection/SelectionMarquee";
 import { openBranchTransfer } from "./transfer/BranchTransferView";
+import { openBranchTemplates, openSaveBranchTemplate } from "./templates/branchTemplateActions";
 import {
   addChild,
   addRootBlock,
@@ -856,6 +857,9 @@ export class ArborView extends FileView {
       focusOverviewBranch: id => this.focusOverviewBranch(id),
       moveCardTo: id => this.openMoveCardPicker(id),
       transferBranch: id => openBranchTransfer(this.app, this.documentController, id, () => Boolean(this.editor.getSession())),
+      saveBranchTemplate: id => openSaveBranchTemplate(this.app, this.plugin.getBranchTemplates(), this.documentController,
+        id, () => Boolean(this.editor.getSession())),
+      openBranchTemplates: id => this.openBranchTemplates(id),
       pasteContentIntoCard: id => this.pasteContentIntoCard(id),
       hasRetainedIncomingContent: () => this.ingestion.getRetained().length > 0,
       recoverIncomingContent: () => this.showIncomingContentRecovery(),
@@ -1902,6 +1906,11 @@ export class ArborView extends FileView {
 
   selectLastSiblingBlock(): void {
     this.navigationController.selectLastSiblingBlock();
+  }
+
+  openBranchTemplates(id?: BranchBlockId): void {
+    if (this.presentationMode === "output") { new Notice("Return to the editor or tree overview to use branch templates."); return; }
+    openBranchTemplates(this.app, this.plugin.getBranchTemplates(), this.documentController, id ?? this.state?.selectedBlockId ?? null);
   }
 
   openActiveBlockMenu(): void {

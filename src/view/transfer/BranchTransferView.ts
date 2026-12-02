@@ -1,15 +1,14 @@
-import { Notice, TFile, TFolder, parseLinktext, resolveSubpath, type App } from "obsidian";
-import { parseArborBlockAnchor } from "../../blockLinks";
+import { Notice, TFolder, type App } from "obsidian";
 import { buildAvailableMarkdownPath } from "../../markdownPaths";
 import { getSelectedSubtreeIds } from "../../model/subtreeOperations";
 import { getBlock } from "../../model/tree";
 import { isTransferNotePath } from "../../storage/TransferJournal";
 import { locateTransferBlocks, type TransferNote } from "../../storage/transferReferences";
 import { prepareTransferPreview } from "../../storage/transferPreview";
-import type { TransferLinkTarget } from "../../storage/transferLinks";
 import { extractSnippet, generateBlockId } from "../../utils";
 import { BranchTransferModal, type BranchTransferChoice, type BranchTransferPreview } from "../modals/BranchTransferModal";
 import { DocumentLoadChangedError, type DocumentController } from "../state/DocumentController";
+import { resolveTransferReference } from "./resolveTransferReference";
 
 export function openBranchTransfer(app: App, documents: DocumentController, rootId: string, hasDraft: () => boolean): void {
   const identity = documents.getLoadedFileIdentity();
@@ -37,18 +36,7 @@ export function openBranchTransfer(app: App, documents: DocumentController, root
       if (source.text !== state.diskText) throw new Error("The source note changed. Reload it before transferring.");
       const destinationPath = await chooseTransferPath(app, choice);
       const ranges = locateTransferBlocks(source.text, state.metadata);
-      const resolve = (linktext: string, fromPath: string): TransferLinkTarget | null => {
-        const { path, subpath } = parseLinktext(linktext);
-        const target = path ? metadataCache.getFirstLinkpathDest(path.split("?")[0], fromPath) : vault.getAbstractFileByPath(fromPath);
-        if (!(target instanceof TFile)) return null;
-        const anchor = subpath || undefined;
-        if (target.path !== sourcePath || !anchor) return { path: target.path, anchor };
-        const legacy = parseArborBlockAnchor(anchor);
-        const resolved = source.cache && resolveSubpath(source.cache, anchor);
-        const offset = resolved?.start.offset;
-        const blockId = legacy ?? (offset === undefined ? undefined : ranges.find(range => offset >= range.start && offset < range.end)?.id);
-        return { path: target.path, anchor, ...(blockId ? { blockId } : {}) };
-      };
+      const resolve = (linktext: string, fromPath: string) => resolveTransferReference(app, source, ranges, linktext, fromPath);
       const others: TransferNote[] = [];
       const warnings: string[] = [];
       if (choice.operation === "move") {

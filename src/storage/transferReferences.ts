@@ -3,7 +3,7 @@ import type { BranchTreeMetadata } from "../types";
 import { parseBranchDocument } from "./document";
 import { linearizeTree } from "./serializer";
 import { StorageAmbiguityError } from "./sourceMap";
-import { discoverArborTransferReferences, markdownToken, maskTransferExamples } from "./transferLinks";
+import { discoverArborTransferReferences, escapedAt, markdownToken, maskTransferExamples } from "./transferLinks";
 import type { TransferLinkTarget, TransferReference } from "./transferLinks";
 
 export interface TransferNote { path: string; text: string; cache: CachedMetadata | null }
@@ -45,9 +45,7 @@ export function readTransferReferences(
     const before = cached.original;
     const visibleToken = visible.slice(start, end);
     if (visibleToken[0] !== before[0]) continue;
-    let slash = start;
-    while (slash > 0 && note.text[slash - 1] === "\\") slash--;
-    if ((start - slash) % 2) continue;
+    if (escapedAt(note.text, start)) continue;
     const wiki = visibleToken === before ? before.match(/^!?\[\[([^\r\n[\]]*?)(?:\|[^\r\n[\]]*)?\]\]$/) : null;
     const linktext = wiki?.[1] ?? markdownToken(before, visibleToken)?.href;
     if (linktext === undefined || !sameLink(linktext, cached.link)) {
@@ -74,4 +72,18 @@ export function groupTransferReferences(
     grouped.set(owner.id, entries);
   }
   return grouped;
+}
+
+export function requireIndexedTemplateLinks(content: string, references: readonly TransferReference[]): void {
+  const visible = maskTransferExamples(content);
+  // Detect unindexed candidates; never guess their target from Markdown text.
+  const candidates = /!?(?:\[\[(?=[^\]\r\n]+\]\])|\[(?:\\.|[^\]\\\r\n])*\]\(\s*<?(?=[^\s)<>]))/g;
+  for (const match of visible.matchAll(candidates)) {
+    const start = match.index;
+    const hrefStart = start + match[0].length;
+    if (escapedAt(content, start) || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(visible.slice(hrefStart))) continue;
+    if (!references.some(ref => ref.start <= start && ref.end > hrefStart)) {
+      throw new Error("Obsidian’s link index is not ready for this branch. Try again after indexing, or save the structure only.");
+    }
+  }
 }
