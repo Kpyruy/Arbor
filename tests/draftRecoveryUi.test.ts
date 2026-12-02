@@ -82,6 +82,7 @@ beforeAll(async () => {
         export class App {}
         export class MarkdownView {}
         export class TFile {}
+        export class TFolder {}
         export class WorkspaceLeaf {}
         export const MarkdownRenderer = {};
         export const Keymap = { isModEvent: () => false };

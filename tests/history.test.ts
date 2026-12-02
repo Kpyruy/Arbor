@@ -37,6 +37,16 @@ function snapshot(
 }
 
 describe("branch history", () => {
+  it("keeps the operation ID on both directions of the same external transfer", () => {
+    const history = new BranchHistory();
+    const before = snapshot("Transfer branch", fixtureTree(), fixtureOutput());
+    const after = snapshot("Current state", tree("Branch was moved"), fixtureOutput());
+    history.push(before.label, before.metadata, before.outputState, before.selectedBlockId, "transfer-1");
+    expect(history.undo(after)?.externalOperationId).toBe("transfer-1");
+    expect(history.peekRedo()?.externalOperationId).toBe("transfer-1");
+    expect(history.redo(before)?.externalOperationId).toBe("transfer-1");
+    expect(history.peekUndo()?.externalOperationId).toBe("transfer-1");
+  });
   it("keeps one same-receiver append snapshot with exact references through undo, redo and reopen", () => {
     const history = new BranchHistory();
     const before = fixtureTree();

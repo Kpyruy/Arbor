@@ -1,4 +1,4 @@
-import { MarkdownView, Menu, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
+import { MarkdownView, Menu, type Modal, normalizePath, Notice, Platform, Plugin, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { AutoOpenSuppression } from "./autoOpenSuppression";
 import { COMMANDS, VIEW_TYPE_ARBOR, VIEW_TYPE_ARBOR_LOADING } from "./constants";
 import { ARBOR_DEMO_NOTE } from "./demoNote";
@@ -16,6 +16,8 @@ import { ArborSettingTab, DEFAULT_SETTINGS, normalizeActiveCardHeightMode, norma
 import type { CleanExportLayout } from "./storage/cleanExport";
 import { buildBranchDocument } from "./storage/document";
 import { normalizeMetadata } from "./storage/serializer";
+import type { BranchTransferCoordinator } from "./storage/BranchTransferCoordinator";
+import { createVaultBranchTransfers } from "./storage/vaultBranchTransfers";
 import { getReleaseNote, shouldShowReleaseNotice } from "./releaseNotice";
 import { ArborSettings } from "./types";
 import { normalizeOverviewOrientation } from "./overviewOrientation";
@@ -32,6 +34,7 @@ import { getNextNumberedName } from "./utils";
 import { ArborLoadingView } from "./view/ArborLoadingView";
 import { ArborView } from "./view/ArborView";
 import { DraftRecoveryStore } from "./view/editor/DraftRecoveryStore";
+import { openBranchTransferRecovery } from "./view/transfer/BranchTransferRecovery";
 
 interface ArborPluginData {
   settings: ArborSettings;
@@ -52,6 +55,14 @@ export default class ArborPlugin extends Plugin {
   private themeStudioModal: ThemeStudioModal | null = null;
   private isFreshPluginInstall = false;
   private originalLeafSetViewState: typeof WorkspaceLeaf.prototype.setViewState | null = null;
+  private transferCoordinator: BranchTransferCoordinator | null = null;
+  private transferRecovery: Modal | null = null;
+  private transferRecoveryActive = false;
+
+  getBranchTransfers(): BranchTransferCoordinator {
+    const directory = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    return this.transferCoordinator ??= createVaultBranchTransfers(this.app, directory);
+  }
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -111,10 +122,39 @@ export default class ArborPlugin extends Plugin {
     });
 
     this.registerCommands();
-    this.app.workspace.onLayoutReady(() => void this.showReleaseNoticeIfNeeded());
+    this.transferRecoveryActive = true;
+    this.addCommand({ id: "review-branch-transfers", name: "Review branch transfers", callback: () => { void this.reviewBranchTransfers(true); } });
+    this.app.workspace.onLayoutReady(() => {
+      void this.showReleaseNoticeIfNeeded();
+      void this.reviewBranchTransfers(false);
+    });
+  }
+
+  private async reviewBranchTransfers(includeCompleted: boolean): Promise<void> {
+    if (!this.transferRecoveryActive) return;
+    try {
+      const previous = this.transferRecovery;
+      const coordinator = this.getBranchTransfers();
+      const modal = await openBranchTransferRecovery(this.app, coordinator, () => this.transferRecoveryActive, async id => {
+        for (const view of this.getBranchViews()) {
+          const resume = view.tryResumeBranchTransfer(id);
+          if (resume) return resume;
+        }
+        await coordinator.resume(id);
+      }, includeCompleted);
+      if (!this.transferRecoveryActive) { modal?.close(); return; }
+      if (modal) { previous?.close(); this.transferRecovery = modal; }
+      else if (includeCompleted) new Notice("No branch transfers need review.");
+    } catch (error) {
+      console.error("[Arbor] Could not inspect branch transfer journals", error);
+      if (this.transferRecoveryActive) new Notice("Arbor could not inspect its transfer recovery journals. No notes were changed.");
+    }
   }
 
   override onunload(): void {
+    this.transferRecoveryActive = false;
+    this.transferRecovery?.close();
+    this.transferRecovery = null;
     this.themeStudioModal?.dismissImmediately();
     this.themeStudioModal = null;
     [VIEW_TYPE_ARBOR, VIEW_TYPE_ARBOR_LOADING].forEach((viewType) => {

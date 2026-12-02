@@ -39,9 +39,16 @@ export function relativeMarkdownPath(targetPath: string, fromFilePath: string): 
 }
 
 interface MarkdownToken { prefix: string; href: string; suffix: string }
-function markdownToken(token: string): MarkdownToken | null {
-  const open = token.match(/^!?\[(?:\\.|[^\]\\\r\n])*\]\([ \t]*/)?.[0];
+export function maskTransferExamples(text: string): string {
+  return maskCodeExamples(text).replace(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)/g, part => part.replace(/[^\r\n]/g, " "));
+}
+
+export function markdownToken(token: string, visible = token): MarkdownToken | null {
+  // Inline code is valid in a link label, but not around its delimiters or destination.
+  const open = visible.match(/^!?\[(?:\\.|[^\]\\\r\n])*\]\([ \t]*/)?.[0];
   if (!open || !token.endsWith(")")) return null;
+  const labelEnd = open.lastIndexOf("](");
+  if (visible.slice(labelEnd) !== token.slice(labelEnd)) return null;
   let end = open.length;
   const angled = token[end] === "<";
   const start = end + (angled ? 1 : 0);
@@ -74,13 +81,9 @@ function validTarget(target: TransferLinkTarget): boolean {
     && (target.anchor === undefined || /^#[^\r\n|[\]]*$/.test(target.anchor));
 }
 
-export function rewriteTransferLinks(
-  text: string, references: readonly TransferReference[], destinationPath: string,
-  mapTarget: (target: TransferLinkTarget) => TransferLinkTarget,
-): { text: string; warnings: string[] } {
-  const warnings: string[] = [];
-  const masked = maskCodeExamples(text).replace(/<!--[\s\S]*?(?:-->|$)|%%[\s\S]*?(?:%%|$)/g, part => part.replace(/[^\r\n]/g, " "));
-  const candidates = [...references];
+export function discoverArborTransferReferences(text: string): TransferReference[] {
+  const masked = maskTransferExamples(text);
+  const candidates: TransferReference[] = [];
   // Only this plugin-owned URI form is discoverable without host resolution.
   const uriLinks = /!?\[(?:\\.|[^\]\\\r\n])*\]\([ \t]*(?:<)?obsidian:\/\/arbor\?[^\s<>)]*(?:>)?(?:[ \t]+"(?:\\.|[^"\\])*")?[ \t]*\)/g;
   for (const match of masked.matchAll(uriLinks)) {
@@ -88,21 +91,37 @@ export function rewriteTransferLinks(
     if (escapedAt(text, start)) continue;
     const before = text.slice(start, start + match[0].length);
     if (candidates.some(ref => ref.start === start && ref.end === start + before.length)) continue;
-    const parsed = markdownToken(before);
+    const parsed = markdownToken(before, match[0]);
     const uri = parsed && arborUri(parsed.href);
+    if (!uri || uri.searchParams.has("vault") || uri.hash) continue;
     const path = uri?.searchParams.get("file");
     const blockId = uri?.searchParams.get("block");
-    candidates.push({ start, end: start + before.length, before, target: path && blockId ? { path, blockId } : null });
+    const unambiguous = uri.searchParams.getAll("file").length === 1 && uri.searchParams.getAll("block").length === 1;
+    candidates.push({ start, end: start + before.length, before, target: path && blockId && unambiguous ? { path, blockId } : null });
+  }
+  return candidates;
+}
+
+export function rewriteTransferLinks(
+  text: string, references: readonly TransferReference[], destinationPath: string,
+  mapTarget: (target: TransferLinkTarget) => TransferLinkTarget,
+): { text: string; warnings: string[] } {
+  const warnings: string[] = [];
+  const masked = maskTransferExamples(text);
+  const candidates = [...references];
+  for (const ref of discoverArborTransferReferences(text)) {
+    if (!candidates.some(candidate => candidate.start === ref.start && candidate.end === ref.end)) candidates.push(ref);
   }
   const edits: LinkReplacement[] = [];
   for (const ref of candidates) {
     const warn = (reason: string): void => { warnings.push(`Link at ${ref.start}: ${reason}`); };
     if (!validRange(text, ref)) { warn("stale or invalid source range"); continue; }
     if (escapedAt(text, ref.start)) { warn("escaped link syntax"); continue; }
-    if (masked.slice(ref.start, ref.end) !== ref.before) continue;
+    const visible = masked.slice(ref.start, ref.end);
+    if (visible[0] !== ref.before[0]) continue;
     if (candidates.some(other => other !== ref && other.start < ref.end && other.end > ref.start)) { warn("overlapping or ambiguous references"); continue; }
-    const wiki = ref.before.match(/^(!?\[\[)([^\r\n[\]]*?)(\]\])$/);
-    const parsed = wiki ? null : markdownToken(ref.before);
+    const wiki = visible === ref.before ? ref.before.match(/^(!?\[\[)([^\r\n[\]]*?)(\]\])$/) : null;
+    const parsed = wiki ? null : markdownToken(ref.before, visible);
     const uri = parsed && arborUri(parsed.href);
     if (uri?.searchParams.has("vault") || uri?.hash) continue;
     if (uri && (uri.searchParams.getAll("file").length !== 1 || uri.searchParams.getAll("block").length !== 1)) {

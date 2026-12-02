@@ -2734,6 +2734,33 @@
   font-size: var(--font-ui-small);
 }
 
+.arbor-clean-export-group[hidden] { display: none; }
+
+.arbor-branch-transfer-modal .modal-content { min-width: 0; }
+
+.arbor-branch-transfer-status:empty { display: none; }
+
+.arbor-branch-transfer-status,
+.arbor-branch-transfer-review {
+  min-width: 0;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.arbor-branch-transfer-review details {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.arbor-branch-transfer-review pre {
+  max-width: 100%;
+  max-height: 14em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .arbor-tree-export-choice-heading {
   margin: 8px 2px 0;
   color: var(--text-muted);

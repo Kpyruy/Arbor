@@ -25,6 +25,7 @@ import { getSelectedSubtreeIds } from "../model/subtreeOperations";
 import { BatchActionsController, type BatchAction } from "./selection/BatchActionsController";
 import { BlockSelectionController } from "./selection/BlockSelectionController";
 import { SelectionMarquee } from "./selection/SelectionMarquee";
+import { openBranchTransfer } from "./transfer/BranchTransferView";
 import {
   addChild,
   addRootBlock,
@@ -384,6 +385,7 @@ export class ArborView extends FileView {
       markOwnWrite: (path) => this.plugin.markOwnWrite(path),
       rememberManagedNote: (path) => this.plugin.rememberManagedNote(path),
       commitEditIfNeeded: () => this.commitEditIfNeeded(),
+      transfers: () => this.plugin.getBranchTransfers(),
       clearEditingSession: () => this.editor.reset(),
       beforeOverviewEditSave: () => this.preserveOverviewViewportPosition(),
       onMutationPrepared: (autofocusSelection, previousSelection) => this.prepareDocumentMutation(autofocusSelection, previousSelection),
@@ -853,6 +855,7 @@ export class ArborView extends FileView {
       startActiveZoom: id => this.startActiveZoom(id),
       focusOverviewBranch: id => this.focusOverviewBranch(id),
       moveCardTo: id => this.openMoveCardPicker(id),
+      transferBranch: id => openBranchTransfer(this.app, this.documentController, id, () => Boolean(this.editor.getSession())),
       pasteContentIntoCard: id => this.pasteContentIntoCard(id),
       hasRetainedIncomingContent: () => this.ingestion.getRetained().length > 0,
       recoverIncomingContent: () => this.showIncomingContentRecovery(),
@@ -1202,6 +1205,10 @@ export class ArborView extends FileView {
     this.teardownShell();
     await super.onClose();
     if (saveFailed) throw saveError;
+  }
+
+  tryResumeBranchTransfer(id: string): Promise<void> | null {
+    return this.documentController.tryResumeBranchTransfer(id, () => Boolean(this.editor.getSession()));
   }
 
   async handleFileModified(file: TFile): Promise<void> {

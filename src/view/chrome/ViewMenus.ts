@@ -39,6 +39,7 @@ export interface ViewMenusPort {
   startActiveZoom?(id: BranchBlockId): void;
   focusOverviewBranch?(id: BranchBlockId): Promise<void>;
   moveCardTo?(id: BranchBlockId): void;
+  transferBranch?(id: BranchBlockId): void;
   selectBlocks?(): void;
   pasteContentIntoCard(id: BranchBlockId): Promise<void>;
   hasRetainedIncomingContent(): boolean;
@@ -227,6 +228,9 @@ export class ViewMenus {
     if (this.port.moveCardTo) menu.addItem(item => item.setTitle("Move to…").setIcon("corner-down-right")
       .setDisabled(this.port.read.getMode() === "output" || !state || !getBlock(state.metadata, blockId))
       .onClick(() => this.port.moveCardTo?.(blockId)));
+    if (this.port.transferBranch) menu.addItem(item => item.setTitle("Transfer branch to a new note…").setIcon("file-output")
+      .setDisabled(this.port.read.getMode() === "output" || !state || !getBlock(state.metadata, blockId))
+      .onClick(() => this.port.transferBranch?.(blockId)));
     menu.addItem(item => item.setTitle("Paste content into card").setIcon("clipboard-paste")
       .setDisabled(this.port.read.getMode() === "output" || !state || !getBlock(state.metadata, blockId))
       .onClick(() => runAsyncAction(this.port.pasteContentIntoCard(blockId), error => this.port.reportError("[Arbor] Paste failed", error))));

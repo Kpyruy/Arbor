@@ -65,6 +65,7 @@ beforeAll(async () => {
             "export class FuzzySuggestModal {}",
             "export const testNotices = []; export class Notice { constructor(message) { testNotices.push(message); } }",
             "export class TFile {}",
+            "export class TFolder {}",
             "export class WorkspaceLeaf {}",
             "export const MarkdownRenderer = {};",
             "export const Keymap = { isModEvent: () => false };",

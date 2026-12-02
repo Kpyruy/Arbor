@@ -95,6 +95,7 @@ beforeAll(async () => {
             "export const Platform = {};",
             "export class Notice {}",
             "export class TFile {}",
+            "export class TFolder {}",
             "export class WorkspaceLeaf {}",
             "export const setIcon = () => undefined;"
           ].join("\n"),

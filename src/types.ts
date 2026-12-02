@@ -130,6 +130,7 @@ export interface BranchHistoryEntry {
   metadata: BranchTreeMetadata;
   outputState: ArborOutputState;
   selectedBlockId: BranchBlockId | null;
+  externalOperationId?: string;
 }
 
 export type ArborPresentationMode = "editor" | "overview" | "output";

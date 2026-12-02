@@ -7,23 +7,30 @@ export class BranchHistory {
   private undoStack: BranchHistoryEntry[] = [];
   private redoStack: BranchHistoryEntry[] = [];
 
+  constructor(private readonly onDiscard?: (ids: readonly string[]) => void) {}
+
+  private discard(entries: BranchHistoryEntry[]): void {
+    const ids = entries.flatMap(entry => entry.externalOperationId ? [entry.externalOperationId] : []);
+    if (ids.length) this.onDiscard?.(ids);
+  }
+
   push(
     label: string,
     metadata: BranchTreeMetadata,
     outputState: ArborOutputState,
-    selectedBlockId: BranchBlockId | null
+    selectedBlockId: BranchBlockId | null,
+    externalOperationId?: string
   ): void {
     this.undoStack.push({
       label,
       metadata: cloneMetadata(metadata),
       outputState: deepClone(outputState),
-      selectedBlockId
+      selectedBlockId,
+      ...(externalOperationId ? { externalOperationId } : {})
     });
 
-    if (this.undoStack.length > HISTORY_LIMIT) {
-      this.undoStack.shift();
-    }
-
+    const expired = this.undoStack.length > HISTORY_LIMIT ? this.undoStack.splice(0, 1) : [];
+    this.discard(expired.concat(this.redoStack));
     this.redoStack = [];
   }
 
@@ -37,7 +44,8 @@ export class BranchHistory {
       label: current.label,
       metadata: cloneMetadata(current.metadata),
       outputState: deepClone(current.outputState),
-      selectedBlockId: current.selectedBlockId
+      selectedBlockId: current.selectedBlockId,
+      ...(previous.externalOperationId ? { externalOperationId: previous.externalOperationId } : {})
     });
     return previous;
   }
@@ -52,12 +60,14 @@ export class BranchHistory {
       label: current.label,
       metadata: cloneMetadata(current.metadata),
       outputState: deepClone(current.outputState),
-      selectedBlockId: current.selectedBlockId
+      selectedBlockId: current.selectedBlockId,
+      ...(next.externalOperationId ? { externalOperationId: next.externalOperationId } : {})
     });
     return next;
   }
 
   clear(): void {
+    this.discard(this.undoStack.concat(this.redoStack));
     this.undoStack = [];
     this.redoStack = [];
   }

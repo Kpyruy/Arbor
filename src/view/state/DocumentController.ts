@@ -6,6 +6,8 @@ import { buildBranchDocument, parseBranchDocument, updateStoredOverviewOrientati
 import { normalizeOverviewOrientation } from "../../overviewOrientation";
 import { loadImportedBranchDocument } from "../../storage/reconcile";
 import { StorageAmbiguityError } from "../../storage/sourceMap";
+import type { BranchTransferCoordinator } from "../../storage/BranchTransferCoordinator";
+import type { TransferNoteChange, TransferRequest } from "../../storage/TransferJournal";
 import { linearizeTree, normalizeMetadata } from "../../storage/serializer";
 import type { ArborOutputProfile, ArborOutputState, BranchBlockId, BranchHistoryEntry, BranchTreeMetadata, BranchTreeMutationResult, ImportedBranchDocument, ArborOverviewOrientation } from "../../types";
 import { deepClone } from "../../utils";
@@ -27,6 +29,7 @@ export interface DocumentPort {
   requestRender(): void;
   notify(message: string): void;
   reportError(message: string, error: unknown): void;
+  transfers?(): BranchTransferCoordinator;
 }
 
 export class DocumentConflictError extends Error {
@@ -73,12 +76,18 @@ export function buildLoadedFileState(
 }
 
 export class DocumentController {
-  private readonly history = new BranchHistory();
+  private readonly history = new BranchHistory(ids => { void this.port.transfers?.().releaseHistory(ids); });
   private state: LoadedFileState | null = null;
   private pendingWrites = 0;
   private writes: Promise<unknown> = Promise.resolve();
   private loadEpoch = 0;
   private loadedFile: LoadedFileIdentity | null = null;
+  private interruptedHistory: {
+    lifetime: WriteLifetime;
+    id: string;
+    direction: "undo" | "redo";
+    current: BranchHistoryEntry;
+  } | null = null;
 
   constructor(private readonly port: DocumentPort) {}
 
@@ -88,6 +97,10 @@ export class DocumentController {
     this.loadEpoch += 1;
     this.state = state;
     this.loadedFile = file ? { file, path: file.path, epoch: this.loadEpoch } : null;
+    const pending = this.interruptedHistory;
+    if (pending && this.loadedFile?.file === pending.lifetime.file && this.loadedFile.path === pending.lifetime.path) {
+      pending.lifetime = this.loadedFile;
+    }
   }
 
   getLoadedFileIdentity(): LoadedFileIdentity | null {
@@ -104,10 +117,13 @@ export class DocumentController {
     this.loadEpoch += 1;
     this.state = null;
     this.loadedFile = null;
-    this.history.clear();
+    this.clearHistory();
   }
 
-  clearHistory(): void { this.history.clear(); }
+  clearHistory(): void {
+    this.interruptedHistory = null;
+    this.history.clear();
+  }
   invalidateLoad(): void { this.loadEpoch += 1; this.loadedFile = null; }
   isWriting(): boolean { return this.pendingWrites > 0; }
 
@@ -280,6 +296,54 @@ export class DocumentController {
     await this.enqueue(lifetime, reason, async () => { await this.writeCandidate(lifetime, deepClone(this.state!)); });
   }
 
+  async applyBranchTransfer(request: TransferRequest, selection: BranchBlockId | null) {
+    const label = request.operation === "move" ? "Move branch to new note" : "Copy branch to new note";
+    return this.afterEditor(label, async lifetime => {
+      const coordinator = this.port.transfers?.();
+      if (!coordinator || request.source.path !== lifetime.path || request.source.before !== this.state!.diskText) {
+        throw new DocumentConflictError(lifetime.path);
+      }
+      const before = this.currentHistorySnapshot(label);
+      let recorded = false;
+      const protectHistory = () => {
+        if (recorded || !this.isCurrentLifetime(lifetime)) return;
+        this.history.push(label, before.metadata, before.outputState, before.selectedBlockId, request.operationId);
+        recorded = true;
+      };
+      coordinator.retainHistory(request.operationId);
+      try {
+        const result = await coordinator.execute(request, async change => {
+          await this.writeTransferSource(lifetime, change, selection);
+          // An older ordinary Undo must not cross a source write whose journal still needs recovery.
+          protectHistory();
+        });
+        if (this.isCurrentLifetime(lifetime)) {
+          protectHistory();
+          this.port.onMutationPrepared(false, before.selectedBlockId);
+          this.port.requestRender();
+        }
+        return result;
+      } finally {
+        if (!recorded) void coordinator.releaseHistory([request.operationId]);
+      }
+    }, null);
+  }
+
+  private async writeTransferSource(lifetime: WriteLifetime, change: TransferNoteChange, selection: BranchBlockId | null): Promise<void> {
+    this.assertLifetime(lifetime);
+    if (change.path !== lifetime.path || this.state!.diskText !== change.before) throw new DocumentConflictError(lifetime.path);
+    const candidate = buildLoadedFileState(parseBranchDocument(change.after), loadImportedBranchDocument(change.after), selection, change.after);
+    const persisted = await this.processWrite(lifetime, text => {
+      this.assertLifetime(lifetime);
+      if (text !== change.before) throw new DocumentConflictError(lifetime.path);
+      return change.after;
+    });
+    if (persisted !== change.after) throw new DocumentConflictError(lifetime.path);
+    if (!this.isCurrentLifetime(lifetime)) return;
+    this.state = candidate;
+    this.port.requestRender();
+  }
+
   async applyMutation(label: string, mutate: (metadata: BranchTreeMetadata) => BranchTreeMutationResult | null, autofocusSelection = false, onCommitted?: () => void): Promise<void> {
     await this.afterEditor(label, async lifetime => {
       const before = this.currentHistorySnapshot(label);
@@ -377,22 +441,72 @@ export class DocumentController {
   async undo(): Promise<void> { await this.applyHistory("undo"); }
   async redo(): Promise<void> { await this.applyHistory("redo"); }
 
+  tryResumeBranchTransfer(id: string, hasDraft: () => boolean): Promise<void> | null {
+    const pending = this.interruptedHistory;
+    if (!pending || pending.id !== id || !this.isCurrentLifetime(pending.lifetime)) return null;
+    return this.enqueue(pending.lifetime, "Resume branch transfer", async () => {
+      const { direction, lifetime, current } = pending;
+      const snapshot = direction === "undo" ? this.history.peekUndo() : this.history.peekRedo();
+      if (hasDraft()) {
+        throw new Error("Finish the current edit before resuming the interrupted branch transfer.");
+      }
+      if (this.interruptedHistory !== pending || snapshot?.externalOperationId !== id) {
+        throw new Error("The note's history changed. Review the interrupted branch transfer before continuing.");
+      }
+      const coordinator = this.port.transfers?.();
+      if (!coordinator) throw new Error("Branch transfer recovery is unavailable.");
+      const expected = await coordinator.resume(id, change => this.writeTransferSource(lifetime, change, snapshot.selectedBlockId));
+      if (!this.isCurrentLifetime(lifetime)) return;
+      if (expected !== null && this.state!.diskText !== expected) {
+        const text = await this.port.cachedRead(lifetime.file);
+        if (!this.isCurrentLifetime(lifetime)) return;
+        if (text !== expected) throw new DocumentConflictError(lifetime.path);
+        this.state = buildLoadedFileState(parseBranchDocument(text), loadImportedBranchDocument(text), snapshot.selectedBlockId, text);
+      }
+      this.finishHistory(direction, current);
+    });
+  }
+
+  private finishHistory(direction: "undo" | "redo", current: BranchHistoryEntry): void {
+    this.interruptedHistory = null;
+    this.history[direction](current);
+    this.port.clearEditingSession();
+    this.port.onSelectionRestored();
+    this.port.requestRender();
+  }
+
   private async applyHistory(direction: "undo" | "redo"): Promise<void> {
     if (!this.state || (direction === "undo" ? !this.history.canUndo() : !this.history.canRedo())) return;
     const label = direction === "undo" ? "Undo" : "Redo";
     await this.afterEditor(label, async lifetime => {
       const snapshot = direction === "undo" ? this.history.peekUndo() : this.history.peekRedo();
       if (!snapshot) return;
-      const current = this.currentHistorySnapshot("Current state");
-      const candidate = deepClone(this.state!);
-      candidate.metadata = cloneMetadata(snapshot.metadata);
-      candidate.outputState = deepClone(snapshot.outputState);
-      candidate.selectedBlockId = ensureSelectedBlock(candidate.metadata, snapshot.selectedBlockId);
-      if (!await this.writeCandidate(lifetime, candidate)) return;
-      this.history[direction](current);
-      this.port.clearEditingSession();
-      this.port.onSelectionRestored();
-      this.port.requestRender();
+      const pending = this.interruptedHistory;
+      if (pending?.lifetime === lifetime && (pending.id !== snapshot.externalOperationId || pending.direction !== direction)) {
+        throw new Error("Resume the interrupted branch transfer before changing history.");
+      }
+      const current = pending?.lifetime === lifetime ? pending.current : this.currentHistorySnapshot("Current state");
+      if (snapshot.externalOperationId) {
+        const id = snapshot.externalOperationId;
+        const coordinator = this.port.transfers?.();
+        if (!coordinator) throw new Error("Branch transfer recovery is unavailable.");
+        try {
+          await coordinator[direction](id, change => this.writeTransferSource(lifetime, change, snapshot.selectedBlockId), () => {
+            if (this.isCurrentLifetime(lifetime)) this.interruptedHistory = { lifetime, id, direction, current };
+          });
+        } catch (error) {
+          if (error instanceof Error) this.port.notify(error.message);
+          throw error;
+        }
+        if (!this.isCurrentLifetime(lifetime)) return;
+      } else {
+        const candidate = deepClone(this.state!);
+        candidate.metadata = cloneMetadata(snapshot.metadata);
+        candidate.outputState = deepClone(snapshot.outputState);
+        candidate.selectedBlockId = ensureSelectedBlock(candidate.metadata, snapshot.selectedBlockId);
+        if (!await this.writeCandidate(lifetime, candidate)) return;
+      }
+      this.finishHistory(direction, current);
     }, undefined);
   }
 
