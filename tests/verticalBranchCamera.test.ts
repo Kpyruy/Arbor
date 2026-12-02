@@ -64,6 +64,15 @@ it("fits and centers along both axes, then stops at 100% without losing a tall c
 
 it("keeps the active screen anchor when a preceding row grows on the owner window's frame", async () => {
   const test = await fixture();
+  const observers = new Set<{ targets: Set<Element>; fire(): void }>();
+  const nativeObserver = test.win.ResizeObserver;
+  test.win.ResizeObserver = class {
+    targets = new Set<Element>();
+    constructor(private callback: ResizeObserverCallback) { observers.add(this); }
+    observe(target: Element) { this.targets.add(target); }
+    disconnect() { observers.delete(this); }
+    fire() { this.callback([], this as unknown as ResizeObserver); }
+  } as unknown as typeof ResizeObserver;
   test.win.matchMedia = () => ({ matches: true }) as MediaQueryList;
   try {
     await test.activeZoom.action();
@@ -72,10 +81,13 @@ it("keeps the active screen anchor when a preceding row grows on the owner windo
     test.win.matchMedia = () => ({ matches: false }) as MediaQueryList;
     const scrollBefore = test.viewport.scrollTop;
     test.shiftRow(150);
-    const view = test.view as unknown as { activeZoom: { schedule(): void } };
-    view.activeZoom.schedule();
+    const row = test.root.querySelector('.arbor-card[data-block-id="root"]')!.closest(".arbor-column")!;
+    observers.forEach(observer => { if (observer.targets.has(row)) observer.fire(); });
     await test.settle();
     expect(test.viewport.scrollTop).toBe(scrollBefore + 150);
     expect(test.card.getBoundingClientRect().top).toBe(80);
-  } finally { await test.view.onClose(); }
+  } finally {
+    await test.view.onClose();
+    test.win.ResizeObserver = nativeObserver;
+  }
 });

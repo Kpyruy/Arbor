@@ -607,6 +607,9 @@ export class ArborView extends FileView {
       getNaturalSize: target => this.presentationMode === "overview"
         ? { width: target.card.offsetWidth, height: target.card.offsetHeight }
         : measureBranchCard(target.card, editor => this.editor.resizeEditor(editor)),
+      // Other rows can move the selected card without changing its own size.
+      getReflowElements: ({ viewport }) => this.presentationMode === "editor" && this.getBranchOrientation() !== "horizontal"
+        ? Array.from(viewport.querySelectorAll(".arbor-column")) : [],
       getFitMode: () => this.presentationMode === "editor" && this.getViewSettings().activeCardHeightMode === "content" ? "width" : "card",
       getTarget: () => this.getActiveZoomTarget(),
       getZoom: () => this.getViewSettings().zoomLevel,

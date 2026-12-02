@@ -6,6 +6,7 @@ export interface ActiveZoomPort {
   getZoom(): number;
   getBounds(): { min: number; max: number };
   getNaturalSize?(target: ActiveZoomTarget, zoom: number): { width: number; height: number } | null;
+  getReflowElements?(target: ActiveZoomTarget): Iterable<Element>;
   getFitMode?(): "card" | "width";
   applyZoom(value: number): void;
   center(target: ActiveZoomTarget): void;
@@ -18,8 +19,7 @@ export class ActiveZoomController {
   private generation = 0;
   private frame: { win: Window; id: number } | null = null;
   private observer: ResizeObserver | null = null;
-  private observedCard: HTMLElement | null = null;
-  private observedViewport: HTMLElement | null = null;
+  private observedElements: Element[] = [];
   private watchedAnimations = new WeakSet<Animation>();
 
   constructor(private readonly port: ActiveZoomPort) {}
@@ -40,8 +40,7 @@ export class ActiveZoomController {
     this.frame = null;
     this.observer?.disconnect();
     this.observer = null;
-    this.observedCard = null;
-    this.observedViewport = null;
+    this.observedElements = [];
     this.watchedAnimations = new WeakSet();
     if (this.enabled) {
       this.enabled = false;
@@ -88,18 +87,18 @@ export class ActiveZoomController {
   }
 
   private observe(target: ActiveZoomTarget): void {
-    if (this.observedCard === target.card && this.observedViewport === target.viewport) return;
+    const elements = [target.card, target.viewport, ...(this.port.getReflowElements?.(target) ?? [])];
+    if (elements.length === this.observedElements.length
+      && elements.every((element, index) => element === this.observedElements[index])) return;
     this.observer?.disconnect();
-    this.observedCard = target.card;
-    this.observedViewport = target.viewport;
+    this.observedElements = elements;
     const win = target.card.ownerDocument.defaultView;
     if (!win || typeof win.ResizeObserver !== "function") return;
     const generation = this.generation;
     this.observer = new win.ResizeObserver(() => {
       if (generation === this.generation && this.enabled) this.schedule();
     });
-    this.observer.observe(target.card);
-    this.observer.observe(target.viewport);
+    for (const element of elements) this.observer.observe(element);
   }
 
   private followAnimationCompletion(target: ActiveZoomTarget): void {
