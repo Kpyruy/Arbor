@@ -288,6 +288,12 @@ export default class ArborPlugin extends Plugin {
     });
   }
 
+  refreshBranchOrientations(): void {
+    this.getBranchViews().forEach(view => {
+      if (view.getBranchOrientationOverride() === null) view.refreshBranchOrientation();
+    });
+  }
+
   markOwnWrite(path: string): void {
     this.ownWrites.set(path, (this.ownWrites.get(path) ?? 0) + 1);
   }

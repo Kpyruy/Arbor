@@ -95,7 +95,7 @@ function renderedLinkEvent(type = "click", button = 0) {
   const content = {};
   const anchor = {
     nodeType: 1,
-    closest: (selector: string): unknown => selector === "a" ? anchor
+    closest: (selector: string): unknown => selector.split(",").some(part => part.trim() === "a") ? anchor
       : selector.includes(".arbor-card-content") ? content : null,
     classList: { contains: (name: string) => name === "internal-link" },
     getAttribute: () => "Target#Heading"

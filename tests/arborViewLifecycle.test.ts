@@ -429,7 +429,7 @@ describe("ArborView load lifecycle", () => {
     Object.assign(harness.view.plugin, { settings: fixtureSettings() });
     Object.assign(harness.view, {
       render: () => lifecycle.ArborView.prototype.render.call(harness.view),
-      contentEl: { addClass: () => undefined },
+      contentEl: { get win() { return window; }, addClass: () => undefined },
       applyCssVars: () => undefined,
       applyViewClasses: () => undefined,
       syncOutputProfileButton: () => undefined,
@@ -498,6 +498,7 @@ describe("ArborView load lifecycle", () => {
     });
     Object.assign(harness.view, {
       render: () => lifecycle.ArborView.prototype.render.call(harness.view),
+      contentEl: { win: window },
       overview: { invalidate: () => undefined, reset: () => undefined },
       output: { invalidate: () => undefined, reset: () => undefined },
       branchRenderer: { invalidate: () => undefined },

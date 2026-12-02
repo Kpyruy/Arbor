@@ -5,7 +5,7 @@ import { getChildArrowIcon, getParentArrowIcon } from "../../layoutDirection";
 import { cloneMetadata, getBlock, getChildren, getParentBlock } from "../../model/tree";
 import { normalizeBlockColor, resolveBlockColors, setBlockColor } from "../../model/blockAppearance";
 import { FULL_OUTPUT_PROFILE_ID, setBlockOnlyState, setSubtreeState } from "../../outputProfiles";
-import type { ArborBlockColorScope, ArborOverviewOrientation, ArborOutputProfile, ArborOutputState, ArborSettings, BranchBlockId } from "../../types";
+import type { ArborBlockColorScope, ArborBranchOrientation, ArborOverviewOrientation, ArborOutputProfile, ArborOutputState, ArborSettings, BranchBlockId } from "../../types";
 import type { BlockColorChoice, BlockColorDialogOptions } from "../modals/BlockColorModal";
 import { deepClone, extractPathLabel } from "../../utils";
 import type { OutputProfilesController } from "../OutputProfilesModal";
@@ -50,6 +50,9 @@ export interface ViewMenusPort {
   getOverviewOrientation(): ArborOverviewOrientation;
   getOverviewOrientationOverride(): ArborOverviewOrientation | null;
   setOverviewOrientationOverride(value: ArborOverviewOrientation | null): Promise<void>;
+  getBranchOrientation(): ArborBranchOrientation;
+  getBranchOrientationOverride(): ArborBranchOrientation | null;
+  setBranchOrientationOverride(value: ArborBranchOrientation | null): Promise<void>;
   selection: SelectionPort;
   editor: EditorPort;
   commands: MenuCommands;
@@ -143,22 +146,33 @@ export class ViewMenus {
         ? item.setTitle("Return to branch editor").setIcon("git-fork").onClick(() => this.port.commands.closeTreeOverview())
         : item.setTitle("Tree overview").setIcon("map").onClick(() => this.port.commands.openTreeOverview())
     );
-    menu.addSeparator();
-    for (const [value, label, icon] of [
-      ["horizontal", "Horizontal", "move-horizontal"],
-      ["vertical-bottom-up", "Vertical — root at bottom", "arrow-up-from-line"],
-      ["vertical-top-down", "Vertical — root at top", "arrow-down-from-line"]
-    ] as const) {
-      menu.addItem((item) => item.setSection("Tree overview layout").setTitle(label).setIcon(icon)
-        .setChecked(this.port.getOverviewOrientation() === value)
-        .onClick(async () => {
-          try { await this.port.setOverviewOrientationOverride(value); }
-          catch (error) {
-            const message = "Arbor could not change the tree overview layout.";
-            this.port.reportError(message, error);
-            new Notice(message);
-          }
-        }));
+    if (this.port.read.getMode() !== "output") {
+      menu.addSeparator();
+      const overview = this.port.read.getMode() === "overview";
+      const section = overview ? "Tree overview layout" : "Branch editor layout";
+      const current = overview ? this.port.getOverviewOrientationOverride() : this.port.getBranchOrientationOverride();
+      const effective = overview ? this.port.getOverviewOrientation() : this.port.getBranchOrientation();
+      for (const [value, label, icon] of [
+        [null, "Use default", "settings-2"],
+        ["horizontal", "Horizontal", "move-horizontal"],
+        ["vertical-bottom-up", "Vertical — root at bottom", "arrow-up-from-line"],
+        ["vertical-top-down", "Vertical — root at top", "arrow-down-from-line"]
+      ] as const) {
+        const title = current === null && effective === value ? `${label} (default)` : label;
+        menu.addItem(item => item.setSection(section).setTitle(title).setIcon(icon)
+          .setChecked(current === value)
+          .setDisabled(!this.port.read.getState())
+          .onClick(async () => {
+            try {
+              if (overview) await this.port.setOverviewOrientationOverride(value);
+              else await this.port.setBranchOrientationOverride(value);
+            } catch (error) {
+              const message = `Arbor could not change the ${section.toLowerCase()}.`;
+              this.port.reportError(message, error);
+              new Notice(message);
+            }
+          }));
+      }
     }
     menu.addSeparator();
     this.addViewToggleMenuItem(menu, "Selected block panel", settings.liveLinearPreview, () =>

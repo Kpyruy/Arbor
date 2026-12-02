@@ -26,6 +26,7 @@ const domModule = requireModule(process.env.ARBOR_TEST_DOM ?? "happy-dom") as Do
 
 interface TestMenuItem {
   title: string;
+  section: string;
   disabled: boolean;
   action: () => unknown;
 }
@@ -47,14 +48,16 @@ export interface IngestionView extends Omit<ArborView, "render"> {
 
 let loaded: {
   ArborView: new (leaf: unknown, plugin: unknown) => IngestionView;
-  ArborPlugin: new () => { registerCommands(): void; commands: TestCommand[]; app: unknown };
+  ArborPlugin: new () => { registerCommands(): void; refreshBranchOrientations(): void; commands: TestCommand[]; app: unknown };
   TFile: new (path: string) => NonNullable<ArborView["file"]>;
+  Menu: { shown: { items: TestMenuItem[] } | null };
+  ArborSettingTab: new (app: unknown, plugin: unknown) => { setControlValue(key: string, value: unknown): Promise<void> };
 };
 
 export async function loadIngestionView(): Promise<void> {
   const bundled = await build({
     absWorkingDir: process.cwd(),
-    stdin: { contents: 'export { ArborView } from "./src/view/ArborView"; export { default as ArborPlugin } from "./src/main"; export { TFile } from "obsidian";', loader: "ts", resolveDir: process.cwd() },
+    stdin: { contents: 'export { ArborView } from "./src/view/ArborView"; export { default as ArborPlugin } from "./src/main"; export { ArborSettingTab } from "./src/settings"; export { Menu, TFile } from "obsidian";', loader: "ts", resolveDir: process.cwd() },
     bundle: true, format: "esm", platform: "node", write: false,
     plugins: [{
       name: "ingestion-host",
@@ -91,15 +94,17 @@ export async function loadIngestionView(): Promise<void> {
             onClick(action) { this.buttonEl.addEventListener("click", action); return this; }
           }
           export class Menu {
+            static shown = null;
             items = [];
             addItem(configure) {
-              const item = { title: "", disabled: false, action: () => {},
+              const item = { title: "", section: "", disabled: false, action: () => {},
                 setTitle(value) { this.title = value; return this; },
+                setSection(value) { this.section = value; return this; },
                 setIcon() { return this; }, setDisabled(value) { this.disabled = value; return this; },
                 setChecked() { return this; }, setWarning() { return this; }, onClick(action) { this.action = action; return this; } };
               configure(item); this.items.push(item); return this;
             }
-            addSeparator() { return this; } showAtPosition() {} showAtMouseEvent() {}
+            addSeparator() { return this; } onHide() {} showAtPosition() { Menu.shown = this; } showAtMouseEvent() {}
           }
           export class Notice { constructor(message) { globalThis.__ingestionNotices.push(message); } }
           export const MarkdownRenderer = { render: async (app, markdown, target) => {
@@ -198,6 +203,8 @@ export async function ingestionHarness(mode: "editor" | "overview" = "editor", o
   const plugin = {
     settings, markOwnWrite() {}, rememberManagedNote() {}, consumeExplicitArborOpen: () => false,
     saveSettings: async () => {},
+    getBranchViews: () => [view],
+    refreshBranchOrientations: () => commandPlugin.refreshBranchOrientations(),
     getArborThemeVariables: () => ({}), getThemeVariables: () => ({}),
     getEffectiveThemeState: () => ({ activeThemeId: "automatic", customThemes: [] }),
     draftRecoveryStore: undefined
@@ -235,10 +242,16 @@ export async function ingestionHarness(mode: "editor" | "overview" = "editor", o
     return gesture;
   };
   const settle = async () => { for (let index = 0; index < 16; index++) await new Promise(resolve => setTimeout(resolve, 0)); };
-  const commandPlugin = new loaded.ArborPlugin();
+  const commandPlugin = Object.assign(new loaded.ArborPlugin(), { settings, getBranchViews: () => [view] });
   commandPlugin.app = { workspace: { getActiveViewOfType: (constructor: unknown) => constructor === loaded.ArborView ? view : null } };
   commandPlugin.registerCommands();
   return { view, win, root, app, clipboard, notices, writes, attachments, links, settings, card, transfer, event, render, settle, commandPlugin,
+    settingsTab: new loaded.ArborSettingTab(app, plugin),
+    viewMenu: () => {
+      loaded.Menu.shown = null;
+      root.querySelector<HTMLButtonElement>(".arbor-view-menu-button")!.click();
+      return loaded.Menu.shown! as { items: TestMenuItem[] };
+    },
     addFile: (path: string) => { const file = new loaded.TFile(path); files.set(path, file); return file; },
     content: (id = "first") => loadImportedBranchDocument(disk).metadata.blocks.find(block => block.id === id)?.content,
     renderRequests: () => renderRequests };

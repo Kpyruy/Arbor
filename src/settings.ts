@@ -8,7 +8,7 @@ import {
 import { clampZoomLevel, normalizeZoomBounds, MIN_ZOOM_LEVEL, MAX_ZOOM_LEVEL } from "./mobile";
 import { normalizeOverviewOrientation } from "./overviewOrientation";
 
-const OVERVIEW_ORIENTATION_OPTIONS = {
+const ORIENTATION_OPTIONS = {
   horizontal: "Horizontal",
   "vertical-bottom-up": "Vertical — root at bottom",
   "vertical-top-down": "Vertical — root at top"
@@ -103,16 +103,11 @@ export class ArborSettingTab extends PluginSettingTab {
           defaultValue: DEFAULT_SETTINGS.layoutDirection
         }
       },
-      {
-        name: "Tree overview layout",
-        desc: "Choose the default tree overview layout. Individual notes can save their own layout.",
-        control: {
-          type: "dropdown",
-          key: "overviewOrientation",
-          options: OVERVIEW_ORIENTATION_OPTIONS,
-          defaultValue: DEFAULT_SETTINGS.overviewOrientation
-        }
-      },
+      ...(["branchOrientation", "overviewOrientation"] as const).map(key => ({
+        name: key === "branchOrientation" ? "Branch editor layout" : "Tree overview layout",
+        desc: "Choose the default layout. Individual notes can save their own layout.",
+        control: { type: "dropdown" as const, key, options: ORIENTATION_OPTIONS, defaultValue: DEFAULT_SETTINGS[key] }
+      })),
       {
         name: "Default opening mode",
         desc: "Choose whether Arbor notes open in the branch editor or the full tree overview.",
@@ -212,7 +207,7 @@ export class ArborSettingTab extends PluginSettingTab {
       this.plugin.refreshAllBranchViews();
       return;
     }
-    settings[key] = key === "overviewOrientation"
+    settings[key] = key === "overviewOrientation" || key === "branchOrientation"
       ? normalizeOverviewOrientation(value) ?? "horizontal"
       : key === "activeCardHeightMode"
         ? normalizeActiveCardHeightMode(value)
@@ -227,6 +222,8 @@ export class ArborSettingTab extends PluginSettingTab {
       this.plugin.refreshAllBranchViews({ activeCardHeightChanged: true });
     } else if (key === "overviewOrientation") {
       this.plugin.refreshOverviewOrientations();
+    } else if (key === "branchOrientation") {
+      this.plugin.refreshBranchOrientations();
     } else if (key === "layoutDirection") {
       this.plugin.refreshAllBranchViews({ layoutDirectionChanged: true });
     } else if (["activeThemeId", "cardWidth", "cardMinHeight", "horizontalSpacing", "verticalSpacing", "zoomLevel", "previewSnippetLength", "dragAndDrop", "showBreadcrumb", "showBreadcrumbFlow", "breadcrumbLabelPreferredPrefix", "breadcrumbLabelFallback", "liveLinearPreview"].includes(key)) {
@@ -256,14 +253,16 @@ export class ArborSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl)
-      .setName("Tree overview layout")
-      .setDesc("Choose the default tree overview layout. Individual notes can save their own layout.")
-      .addDropdown((dropdown) => {
-        Object.entries(OVERVIEW_ORIENTATION_OPTIONS).forEach(([value, label]) => { dropdown.addOption(value, label); });
-        dropdown.setValue(this.plugin.settings.overviewOrientation)
-          .onChange((value) => { void this.setControlValue("overviewOrientation", value); });
-      });
+    for (const key of ["branchOrientation", "overviewOrientation"] as const) {
+      new Setting(containerEl)
+        .setName(key === "branchOrientation" ? "Branch editor layout" : "Tree overview layout")
+        .setDesc("Choose the default layout. Individual notes can save their own layout.")
+        .addDropdown((dropdown) => {
+          Object.entries(ORIENTATION_OPTIONS).forEach(([value, label]) => { dropdown.addOption(value, label); });
+          dropdown.setValue(this.plugin.settings[key])
+            .onChange((value) => { void this.setControlValue(key, value); });
+        });
+    }
 
     new Setting(containerEl)
       .setName("Default opening mode")

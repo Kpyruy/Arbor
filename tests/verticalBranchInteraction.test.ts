@@ -1,8 +1,45 @@
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { ingestionHarness, loadIngestionView } from "./helpers/ingestionHarness";
+import { loadImportedBranchDocument } from "../src/storage/reconcile";
 
 beforeAll(loadIngestionView);
 afterEach(() => vi.unstubAllGlobals());
+
+it("keeps the editor layout independent of Overview, drafts and the default across reloads", async () => {
+  const test = await ingestionHarness("editor", "vertical-top-down");
+  const disk = async () => loadImportedBranchDocument(await test.app.vault.read()).metadata;
+  const choose = async (label: string) => {
+    const item = test.viewMenu().items.find(item => item.section === "Branch editor layout" && item.title === label);
+    expect(item?.disabled).toBe(false);
+    await item?.action();
+    await test.view.renderNow();
+  };
+  try {
+    test.view.editor.beginEditingBlock("first");
+    test.view.editor.getSession()!.value = "Uncommitted draft";
+    await test.view.renderNow();
+    const textarea = test.card().querySelector<HTMLTextAreaElement>("textarea")!;
+    textarea.focus();
+    textarea.setSelectionRange(2, 5);
+    await choose("Vertical — root at bottom");
+    expect(test.card().querySelector("textarea")).toBe(textarea);
+    expect([textarea.value, textarea.selectionStart, textarea.selectionEnd]).toEqual(["Uncommitted draft", 2, 5]);
+    expect((await disk()).blocks.find(block => block.id === "first")?.content).toBe("First");
+    expect((await disk()).branchOrientation).toBe("vertical-bottom-up");
+    expect(test.view.getOverviewOrientation()).toBe("vertical-top-down");
+    await test.settingsTab.setControlValue("branchOrientation", "vertical-top-down");
+    expect(test.settings.branchOrientation).toBe("vertical-top-down");
+    expect(test.root.classList.contains("is-bottom-up-branch")).toBe(true);
+    await test.view.onLoadFile(test.view.file!);
+    await test.view.renderNow();
+    expect(test.root.classList.contains("is-bottom-up-branch")).toBe(true);
+    await choose("Use default");
+    expect((await disk()).branchOrientation).toBeUndefined();
+    expect(test.root.classList.contains("is-vertical-branch")).toBe(true);
+    expect(test.root.classList.contains("is-bottom-up-branch")).toBe(false);
+    expect(test.view.getOverviewOrientation()).toBe("vertical-top-down");
+  } finally { await test.view.onClose(); }
+});
 
 it.each([
   ["vertical-bottom-up", "ArrowUp", "ArrowDown"],

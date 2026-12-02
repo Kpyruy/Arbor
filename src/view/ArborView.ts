@@ -26,7 +26,7 @@ import { BatchActionsController, type BatchAction } from "./selection/BatchActio
 import { BlockSelectionController } from "./selection/BlockSelectionController";
 import { SelectionMarquee } from "./selection/SelectionMarquee";
 import { openBranchTransfer } from "./transfer/BranchTransferView";
-import { getBranchAxes, resolveBranchOrientation } from "../branchOrientation";
+import { getBranchAxes, normalizeBranchOrientation, resolveBranchOrientation } from "../branchOrientation";
 import { openBranchTemplates, openSaveBranchTemplate } from "./templates/branchTemplateActions";
 import {
   addChild,
@@ -57,6 +57,7 @@ import {
   BranchTreeMetadata,
   BranchTreeMutationResult,
   ArborPresentationMode,
+  ArborBranchOrientation,
   ArborOverviewOrientation,
   ArborOutputState,
   ArborSettings
@@ -189,6 +190,7 @@ export class ArborView extends FileView {
   private loadGeneration = 0;
   private overviewOrientationChangeGeneration = 0;
   private overviewOrientationWrites = 0;
+  private branchOrientationWrites = 0;
   private overviewOrientationRefreshPending = false;
   private overviewWorkspaceState: Record<string, unknown> = {};
   private overviewEditorSelectionContext: {
@@ -882,6 +884,9 @@ export class ArborView extends FileView {
       getOverviewOrientation: () => this.getOverviewOrientation(),
       getOverviewOrientationOverride: () => this.getOverviewOrientationOverride(),
       setOverviewOrientationOverride: (value) => this.setOverviewOrientationOverride(value),
+      getBranchOrientation: () => this.getBranchOrientation(),
+      getBranchOrientationOverride: () => this.getBranchOrientationOverride(),
+      setBranchOrientationOverride: value => this.setBranchOrientationOverride(value),
       read: { getState: () => this.state, getSettings: () => this.getViewSettings(), getMode: () => this.presentationMode, getFilePath: () => this.file?.path ?? "" },
       selection: { selectBlock: (id, options) => this.selectBlock(id, options) },
       editor: this.editor,
@@ -954,8 +959,12 @@ export class ArborView extends FileView {
   }
 
   private applyCssVars(root: HTMLElement): void { this.shell.applyCssVars(root); }
-  private getBranchOrientation() {
-    return resolveBranchOrientation(this.plugin.settings.branchOrientation, this.state?.metadata.branchOrientation);
+  getBranchOrientation(): ArborBranchOrientation {
+    return resolveBranchOrientation(this.plugin.settings.branchOrientation, this.getBranchOrientationOverride());
+  }
+
+  getBranchOrientationOverride(): ArborBranchOrientation | null {
+    return normalizeBranchOrientation(this.state?.metadata.branchOrientation);
   }
 
   private applyViewClasses(root: HTMLElement): void {
@@ -1254,10 +1263,7 @@ export class ArborView extends FileView {
     const branchOrientation = this.getBranchOrientation();
     if (this.documentController.syncOrientationOnlyChange(text)) {
       if (this.getOverviewOrientation() !== orientation) this.refreshOverviewOrientation();
-      else if (this.presentationMode === "editor" && this.getBranchOrientation() !== branchOrientation) {
-        this.pendingScrollBlockId = this.state?.selectedBlockId ?? null;
-        this.render();
-      }
+      if (this.getBranchOrientation() !== branchOrientation) this.refreshBranchOrientation();
       return;
     }
 
@@ -1528,6 +1534,37 @@ export class ArborView extends FileView {
       view.documentController.acceptOverviewOrientation(value);
       view.refreshOverviewOrientation();
     }
+  }
+
+  async setBranchOrientationOverride(value: ArborBranchOrientation | null): Promise<void> {
+    if (value === this.getBranchOrientationOverride() && this.branchOrientationWrites === 0) return;
+    const identity = this.documentController.getLoadedFileIdentity();
+    const previous = this.getBranchOrientation();
+    this.branchOrientationWrites += 1;
+    try { await this.documentController.saveBranchOrientation(value); }
+    finally { this.branchOrientationWrites -= 1; }
+    if (!identity || !this.isSameLoadedFile(identity) || !this.state) return;
+    if (this.getBranchOrientation() !== previous) this.refreshBranchOrientation();
+    for (const view of this.plugin.getBranchViews()) {
+      if (view === this || view.file?.path !== identity.path) continue;
+      const before = view.getBranchOrientation();
+      const overviewBefore = view.getOverviewOrientation();
+      if (!view.documentController.syncOrientationOnlyChange(this.state.diskText)) continue;
+      if (view.getBranchOrientation() !== before) view.refreshBranchOrientation();
+      if (view.getOverviewOrientation() !== overviewBefore) view.refreshOverviewOrientation();
+    }
+  }
+
+  refreshBranchOrientation(): void {
+    if (this.presentationMode !== "editor") return;
+    this.stopHorizontalScrollMotion();
+    this.branchViewport.clearFitAnchor();
+    this.branchViewport.cleanupViewportPan();
+    this.ingestionRouting.clearGesture();
+    this.dragDropController.reset();
+    this.pendingScrollBlockId = this.state?.selectedBlockId ?? null;
+    this.shouldSnapViewportAfterDirectionChange = true;
+    this.render();
   }
 
   refreshOverviewOrientation(): void {
