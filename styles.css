@@ -1295,7 +1295,7 @@
   margin: calc(var(--arbor-active-viewport-height) / 2) calc(var(--arbor-active-viewport-width) / 2);
 }
 
-.arbor-view.is-active-zoom .arbor-columns {
+.arbor-view.is-active-zoom:not(.is-vertical-branch) .arbor-columns {
   padding-inline: calc(var(--arbor-active-viewport-width) / 2);
 }
 
@@ -3113,8 +3113,8 @@
   scrollbar-width: thin;
 }
 
-.arbor-view.is-compact .arbor-columns,
-.arbor-view.is-compact.is-rtl .arbor-columns {
+.arbor-view.is-compact:not(.is-vertical-branch) .arbor-columns,
+.arbor-view.is-compact.is-rtl:not(.is-vertical-branch) .arbor-columns {
   display: block;
   width: calc(100% * var(--bw-zoom));
   min-width: calc(100% * var(--bw-zoom));
@@ -3141,13 +3141,13 @@
 .arbor-view.has-touch-controls .arbor-editor { font-size: 16px; min-height: 80px; touch-action: pan-y; }
 .arbor-view.is-compact .arbor-card.is-editing .arbor-editor { max-height: none; }
 .arbor-view.is-compact .arbor-columns-viewport.is-touch-pinching { overscroll-behavior: contain; }
-.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact) .arbor-columns {
+.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact, .is-vertical-branch) .arbor-columns {
   height: 100%;
   min-height: 0;
   padding-block: 0;
 }
-.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact) .arbor-column { height: 100%; min-height: 0; }
-.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact) .arbor-card-list {
+.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact, .is-vertical-branch) .arbor-column { height: 100%; min-height: 0; }
+.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact, .is-vertical-branch) .arbor-card-list {
   box-sizing: border-box;
   height: 100%;
   min-height: 0;
@@ -3159,7 +3159,7 @@
   scrollbar-width: none;
   transform: none;
 }
-.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact) .arbor-card-list::-webkit-scrollbar {
+.arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact, .is-vertical-branch) .arbor-card-list::-webkit-scrollbar {
   display: none;
   width: 0;
   height: 0;
@@ -3400,4 +3400,45 @@
 
 @media (prefers-reduced-motion: reduce) {
   .arbor-content-drop-zone { transition: none; }
+}
+
+.arbor-view.is-vertical-branch .arbor-columns-viewport {
+  overflow: auto;
+  touch-action: pan-x pan-y;
+  overflow-anchor: none;
+}
+
+.arbor-view.is-vertical-branch .arbor-columns {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--arbor-vertical-scene-width, max-content);
+  min-width: 100%;
+  min-height: 100%;
+  height: auto;
+  margin: 0;
+  padding: 18px 0;
+  gap: calc(var(--bw-column-gap) * var(--bw-zoom));
+}
+
+.arbor-view.is-vertical-branch.is-bottom-up-branch .arbor-columns { flex-direction: column-reverse; }
+.arbor-view.is-vertical-branch .arbor-column { width: max-content; min-width: 0; height: auto; direction: inherit; }
+
+.arbor-view.is-vertical-branch .arbor-card-list {
+  width: max-content;
+  height: auto;
+  flex-direction: row;
+  align-items: flex-start;
+  margin-inline-start: var(--arbor-vertical-row-start, 16px);
+  padding: 0;
+  overflow: visible;
+  transform: none;
+}
+
+.arbor-view.is-vertical-branch :is(.arbor-card, .arbor-column-empty) {
+  box-sizing: border-box;
+  width: calc(var(--bw-card-width) * var(--bw-zoom));
+  flex: 0 0 auto;
 }

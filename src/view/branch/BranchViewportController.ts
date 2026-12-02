@@ -5,6 +5,8 @@ import type { EditingSession, ViewReadPort } from "../state/viewTypes";
 import { anchorCompensation } from "../interaction/pinchAnchor";
 import type { TouchPoint } from "../../mobile";
 import { TouchColumnViewport } from "./TouchColumnViewport";
+import { getBranchAxes, resolveBranchOrientation } from "../../branchOrientation";
+import { measureBranchRow, planBranchRows } from "./branchAxisGeometry";
 
 export interface BranchViewportPort {
   isActiveZoom?(): boolean;
@@ -35,8 +37,14 @@ export class BranchViewportController {
 
   constructor(private readonly port: BranchViewportPort) {}
 
+  private getBranchAxes() {
+    const { branchOrientation, layoutDirection } = this.port.read.getSettings();
+    return getBranchAxes(resolveBranchOrientation(branchOrientation, this.port.read.getState()?.metadata.branchOrientation), layoutDirection);
+  }
+
   private usesNativeColumnScroll(): boolean {
-    return !this.port.isCompact() && (this.port.usesTouchControls?.() === true || this.port.read.getSettings().activeCardHeightMode === "content");
+    return this.getBranchAxes().depth === "x" && !this.port.isCompact()
+      && (this.port.usesTouchControls?.() === true || this.port.read.getSettings().activeCardHeightMode === "content");
   }
 
   beginBranchPinch(viewport: HTMLElement, midpoint: TouchPoint): void {
@@ -78,7 +86,7 @@ export class BranchViewportController {
 
   revealCompactSelection(): void {
     if (this.pinch) return;
-    if (!this.port.isCompact()) return;
+    if (!this.port.isCompact() || this.getBranchAxes().depth === "y") return;
     const { viewport, columns } = this.port.getElements();
     const card = columns?.querySelector<HTMLElement>(".arbor-card.is-active");
     if (!viewport || !card) return;
@@ -153,7 +161,7 @@ export class BranchViewportController {
   }
 
   armSceneWidthForPendingScroll(nextColumnCount: number, pendingScrollBlockId: BranchBlockId | null): number {
-    if (this.port.isCompact()) return 0;
+    if (this.port.isCompact() || this.getBranchAxes().depth === "y") return 0;
     const { viewport, columns } = this.port.getElements();
     if (!pendingScrollBlockId || !columns || !viewport) return 0;
     const settings = this.port.read.getSettings();
@@ -200,6 +208,17 @@ export class BranchViewportController {
   }
 
   scrollCardIntoHorizontalView(card: HTMLElement, viewport: HTMLElement, preservedSceneWidth = 0, snap = false): void {
+    if (this.getBranchAxes().depth === "y") {
+      const bounds = viewport.getBoundingClientRect();
+      const target = card.getBoundingClientRect();
+      viewport.scrollLeft += (target.left + target.right - bounds.left - bounds.right) / 2;
+      if (target.top < bounds.top + 16) viewport.scrollTop += target.top - bounds.top - 16;
+      else if (target.bottom > bounds.bottom - 16) {
+        viewport.scrollTop += Math.min(target.bottom - bounds.bottom + 16, target.top - bounds.top - 16);
+      }
+      this.syncViewportEdgeFades();
+      return;
+    }
     if (this.port.isCompact()) {
       this.revealCompactSelection();
       return;
@@ -245,6 +264,25 @@ export class BranchViewportController {
   alignColumnsToActivePath(): void {
     if (this.pinch) return;
     const { viewport, columns } = this.port.getElements();
+    const axes = this.getBranchAxes();
+    if (axes.depth === "y") {
+      const state = this.port.read.getState();
+      if (!state || !viewport || !columns) return;
+      const path = getActivePath(state.metadata, state.selectedBlockId);
+      const rows = Array.from(columns.querySelectorAll<HTMLElement>(".arbor-card-list")).flatMap(list => {
+        const cards = Array.from(list.querySelectorAll<HTMLElement>(".arbor-card"));
+        const id = path[Number(list.closest<HTMLElement>(".arbor-column")?.dataset.columnDepth)]?.id;
+        const target = (id ? cards.find(card => card.dataset.blockId === id) : undefined)
+          ?? cards[Math.floor((cards.length - 1) / 2)]
+          ?? list.querySelector<HTMLElement>(".arbor-column-empty");
+        list.classList.remove("is-rebinding");
+        return target ? [{ list, extent: measureBranchRow(list.getBoundingClientRect(), target.getBoundingClientRect(), axes.siblingSign) }] : [];
+      });
+      const plan = planBranchRows(rows.map(row => row.extent), viewport.clientWidth, 16);
+      columns.setCssProps({ "--arbor-vertical-scene-width": `${plan.width}px` });
+      rows.forEach(({ list }, index) => list.setCssProps({ "--arbor-vertical-row-start": `${plan.starts[index]}px` }));
+      return;
+    }
     if (this.port.isCompact() && !this.port.isActiveZoom?.()) {
       columns?.querySelectorAll<HTMLElement>(".arbor-card-list").forEach((list) => {
         list.setCssProps({ "--arbor-card-list-offset-y": "0px" });

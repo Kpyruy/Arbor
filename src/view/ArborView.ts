@@ -26,6 +26,7 @@ import { BatchActionsController, type BatchAction } from "./selection/BatchActio
 import { BlockSelectionController } from "./selection/BlockSelectionController";
 import { SelectionMarquee } from "./selection/SelectionMarquee";
 import { openBranchTransfer } from "./transfer/BranchTransferView";
+import { resolveBranchOrientation } from "../branchOrientation";
 import { openBranchTemplates, openSaveBranchTemplate } from "./templates/branchTemplateActions";
 import {
   addChild,
@@ -938,7 +939,16 @@ export class ArborView extends FileView {
   }
 
   private applyCssVars(root: HTMLElement): void { this.shell.applyCssVars(root); }
-  private applyViewClasses(root: HTMLElement): void { this.shell.applyViewClasses(root); }
+  private getBranchOrientation() {
+    return resolveBranchOrientation(this.plugin.settings.branchOrientation, this.state?.metadata.branchOrientation);
+  }
+
+  private applyViewClasses(root: HTMLElement): void {
+    this.shell.applyViewClasses(root);
+    const orientation = this.getBranchOrientation();
+    root.classList.toggle("is-vertical-branch", orientation !== "horizontal");
+    root.classList.toggle("is-bottom-up-branch", orientation === "vertical-bottom-up");
+  }
   private syncTouchDock(): void { this.shell.syncTouchDock(); }
   private syncBanner(): void { this.shell.syncBanner(); }
   private syncLoadingOverlay(): void { this.shell.syncLoadingOverlay(); }
@@ -1226,8 +1236,13 @@ export class ArborView extends FileView {
     const text = await this.app.vault.cachedRead(file);
     if (this.file !== file || this.state !== state) return;
     const orientation = this.getOverviewOrientation();
+    const branchOrientation = this.getBranchOrientation();
     if (this.documentController.syncOrientationOnlyChange(text)) {
       if (this.getOverviewOrientation() !== orientation) this.refreshOverviewOrientation();
+      else if (this.presentationMode === "editor" && this.getBranchOrientation() !== branchOrientation) {
+        this.pendingScrollBlockId = this.state?.selectedBlockId ?? null;
+        this.render();
+      }
       return;
     }
 
@@ -2170,7 +2185,8 @@ export class ArborView extends FileView {
       allColumns[0].parentId = getBlock(this.state.metadata, this.overviewFocusRootId)?.parentId ?? null;
       allColumns[0].indexOffset = Math.max(0, getChildren(this.state.metadata, allColumns[0].parentId).findIndex(block => block.id === this.overviewFocusRootId));
     }
-    const columns = this.compactLayout ? compactColumns(allColumns, this.state.selectedBlockId) : allColumns;
+    const columns = this.compactLayout && this.getBranchOrientation() === "horizontal"
+      ? compactColumns(allColumns, this.state.selectedBlockId) : allColumns;
     const preservedSceneWidth = this.armSceneWidthForPendingScroll(columns.length);
     await this.branchRenderer.syncColumns(columns, this.viewContext);
     if (!isCurrent()) return;
