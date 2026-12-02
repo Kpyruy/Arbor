@@ -43,6 +43,17 @@ export class BranchTemplateLibrary {
     await this.change(next => { next.set(parsed.id, parsed); });
   }
 
+  async rename(id: string, name: string): Promise<void> {
+    if (id === defaultTemplate.id) throw new Error("Built-in templates cannot be edited.");
+    await this.change(next => {
+      const current = next.get(id);
+      if (!current) throw new Error("That branch template no longer exists.");
+      const title = name.trim();
+      if (!title) throw new Error("Enter a template name.");
+      next.set(id, { ...current, name: title });
+    });
+  }
+
   async duplicate(id: string, name?: string): Promise<BranchTemplate> {
     return this.change(next => {
       const source = id === defaultTemplate.id ? defaultTemplate : next.get(id);

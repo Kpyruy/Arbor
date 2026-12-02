@@ -2828,6 +2828,52 @@
   margin-top: 18px;
 }
 
+.modal-container.arbor-template-container {
+  top: var(--arbor-template-viewport-top, 0px);
+  bottom: auto;
+  height: var(--arbor-template-viewport, 100dvh);
+}
+.modal.arbor-template-modal {
+  width: min(660px, calc(100vw - 24px));
+  max-height: calc(var(--arbor-template-viewport, 100dvh) - 24px - env(safe-area-inset-bottom, 0px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.arbor-template-modal .modal-content { min-width: 0; }
+.arbor-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.arbor-template-tile {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  background: var(--background-secondary);
+}
+.arbor-template-tile h4 { margin: 0; }
+.arbor-template-outline { margin: 10px 0; padding: 0; list-style: none; color: var(--text-muted); }
+.arbor-template-outline li { padding-inline-start: var(--arbor-template-indent, 0); }
+.arbor-template-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.arbor-template-actions [aria-pressed="true"] { color: var(--text-accent); }
+.arbor-template-field { display: grid; gap: 6px; }
+.arbor-template-modal input[type="text"] { width: 100%; min-width: 0; }
+.arbor-template-locations { min-width: 0; margin: 0 0 12px; padding: 0; border: 0; }
+.arbor-template-locations legend { font-weight: var(--font-semibold); }
+.arbor-template-toggle { display: flex; align-items: center; gap: 8px; margin-block: 8px; }
+.arbor-template-toggle input { flex-shrink: 0; }
+.arbor-template-tile summary { display: list-item; align-content: center; width: fit-content; cursor: pointer; }
+.arbor-template-status:empty { display: none; }
+.arbor-template-status, .arbor-template-warning { color: var(--text-muted); }
+@media (max-width: 600px), (pointer: coarse) {
+  .arbor-template-actions button, .arbor-template-tile summary, .arbor-template-toggle,
+  .arbor-template-modal input[type="text"] { min-height: 44px; }
+  .arbor-template-actions button { flex: 1 1 auto; white-space: normal; }
+}
+
 .arbor-preview-boundary {
   margin-top: 10px;
   padding-top: 8px;
