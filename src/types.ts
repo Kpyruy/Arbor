@@ -70,6 +70,7 @@ export interface BranchTreeMetadata {
   prefix: string;
   blocks: BranchBlock[];
   overviewOrientation?: ArborOverviewOrientation;
+  branchOrientation?: ArborBranchOrientation;
 }
 
 export interface BranchTreeMutationResult {
@@ -136,6 +137,7 @@ export interface BranchHistoryEntry {
 export type ArborPresentationMode = "editor" | "overview" | "output";
 export type ArborLayoutDirection = "ltr" | "rtl";
 export type ArborOverviewOrientation = "horizontal" | "vertical-top-down" | "vertical-bottom-up";
+export type ArborBranchOrientation = "horizontal" | "vertical-top-down" | "vertical-bottom-up";
 export interface ArborCustomTheme {
   canvas: string;
   card: string;
@@ -183,6 +185,7 @@ export type ArborActiveCardHeightMode = "bounded" | "content";
 export interface ArborSettings {
   layoutDirection: ArborLayoutDirection;
   overviewOrientation: ArborOverviewOrientation;
+  branchOrientation: ArborBranchOrientation;
   activeThemeId: string;
   customThemes: ArborSavedTheme[];
   defaultPresentationMode: ArborPresentationMode;

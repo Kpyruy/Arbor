@@ -29,7 +29,7 @@ export function fixtureOutput(active = "draft"): ArborOutputState {
 
 export function fixtureSettings(): ArborSettings {
   return {
-    layoutDirection: "ltr", overviewOrientation: "horizontal", activeThemeId: "automatic", customThemes: [],
+    layoutDirection: "ltr", overviewOrientation: "horizontal", branchOrientation: "horizontal", activeThemeId: "automatic", customThemes: [],
     defaultPresentationMode: "editor", splitDirection: "vertical", cardWidth: 300,
     cardMinHeight: 120, activeCardHeightMode: "bounded", horizontalSpacing: 20, verticalSpacing: 12, zoomLevel: 1,
     currentColumnVisibility: 0, otherColumnsVisibility: 0,

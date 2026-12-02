@@ -22,6 +22,7 @@ import { BranchTemplateLibrary, type TemplateLibraryState } from "./templates/Br
 import { getReleaseNote, shouldShowReleaseNotice } from "./releaseNotice";
 import { ArborSettings } from "./types";
 import { normalizeOverviewOrientation } from "./overviewOrientation";
+import { normalizeBranchOrientation } from "./branchOrientation";
 import {
   ArborThemeState,
   applyThemeSelection,
@@ -191,6 +192,7 @@ export default class ArborPlugin extends Plugin {
     this.settings.maxZoomLevel = bounds.max;
     this.settings.zoomLevel = clampZoomLevel(settings.zoomLevel, bounds);
     this.settings.overviewOrientation = normalizeOverviewOrientation(settings.overviewOrientation) ?? "horizontal";
+    this.settings.branchOrientation = normalizeBranchOrientation(settings.branchOrientation) ?? "horizontal";
     this.settings.activeCardHeightMode = normalizeActiveCardHeightMode(settings.activeCardHeightMode);
     this.settings.showAllDropLabels = settings.showAllDropLabels === true;
     this.settings.currentColumnVisibility = normalizeCardVisibility(settings.currentColumnVisibility);

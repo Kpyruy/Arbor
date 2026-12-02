@@ -5,7 +5,7 @@ import { buildOutputBlock, isDefaultOutputState, parseOutputBlock } from "./outp
 import { buildStructureBlock, parseStoredMetadataBlock } from "./serializer";
 import { normalizeNewlines } from "../utils";
 import { normalizeOverviewOrientation } from "../overviewOrientation";
-import type { ArborOverviewOrientation } from "../types";
+import type { ArborBranchOrientation, ArborOverviewOrientation } from "../types";
 import { maskCodeExamples } from "./codeExamples";
 import { buildSourceMap } from "./sourceMap";
 
@@ -111,10 +111,19 @@ export function buildBranchDocument(
   return sections.join("");
 }
 
-/** A view preference must not rewrite Markdown or a preserved output footer. */
 export function updateStoredOverviewOrientation(text: string, value: ArborOverviewOrientation | null, fallback: BranchTreeMetadata): string {
+  return updateStoredOrientation(text, "overviewOrientation", value, fallback);
+}
+
+export function updateStoredBranchOrientation(text: string, value: ArborBranchOrientation | null, fallback: BranchTreeMetadata): string {
+  return updateStoredOrientation(text, "branchOrientation", value, fallback);
+}
+
+/** A view preference must not rewrite Markdown or a preserved output footer. */
+export function updateStoredOrientation(text: string, field: "overviewOrientation" | "branchOrientation",
+  value: ArborOverviewOrientation | ArborBranchOrientation | null, fallback: BranchTreeMetadata): string {
   const orientation = normalizeOverviewOrientation(value);
-  if (value !== null && !orientation) throw new Error("Invalid Tree Overview orientation");
+  if (value !== null && !orientation) throw new Error("Invalid Arbor view orientation");
   const parsed = parseBranchDocument(text);
   if (parsed.metadataRaw && !parsed.metadata) throw new Error("Cannot update malformed Arbor metadata");
   const match = matchControlFooter(text, STRUCTURE_MARKER_PATTERN, STRUCTURE_BLOCK_PATTERN);
@@ -122,15 +131,15 @@ export function updateStoredOverviewOrientation(text: string, value: ArborOvervi
     const payload = match[0].match(/```json\r?\n([\s\S]*?)\r?\n```/);
     if (!payload || !parsed.metadata) throw new Error("Cannot update Arbor structure");
     const structure = JSON.parse(payload[1]) as Record<string, unknown>;
-    if (orientation) structure.overviewOrientation = orientation;
-    else delete structure.overviewOrientation;
+    if (orientation) structure[field] = orientation;
+    else delete structure[field];
     const newline = match[0].includes("\r\n") ? "\r\n" : "\n";
     const footer = match[0].replace(payload[1], () => JSON.stringify(structure, null, 2).replace(/\n/g, newline));
     return text.slice(0, match.index) + footer + text.slice(match.index + match[0].length);
   }
   const metadata = { ...(parsed.metadata ?? fallback) };
-  if (orientation) metadata.overviewOrientation = orientation;
-  else delete metadata.overviewOrientation;
+  if (orientation) metadata[field] = orientation;
+  else delete metadata[field];
   const footer = buildStructureBlock(metadata);
   const legacy = text.match(MULTILINE_PATTERN) ?? text.match(COMPACT_PATTERN);
   if (legacy?.index !== undefined) return text.slice(0, legacy.index) + "\n" + footer + "\n";

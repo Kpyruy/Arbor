@@ -2,14 +2,14 @@ import type { TFile } from "obsidian";
 import { BranchHistory } from "../../history";
 import { cloneMetadata, createEmptyTree, ensureSelectedBlock, getBlock, updateBlockContent } from "../../model/tree";
 import { createDefaultOutputState, FULL_OUTPUT_PROFILE_ID, getActiveOutputProfile, reconcileProfilesAfterTreeChange } from "../../outputProfiles";
-import { buildBranchDocument, parseBranchDocument, updateStoredOverviewOrientation } from "../../storage/document";
+import { buildBranchDocument, parseBranchDocument, updateStoredOrientation } from "../../storage/document";
 import { normalizeOverviewOrientation } from "../../overviewOrientation";
 import { loadImportedBranchDocument } from "../../storage/reconcile";
 import { StorageAmbiguityError } from "../../storage/sourceMap";
 import type { BranchTransferCoordinator } from "../../storage/BranchTransferCoordinator";
 import type { TransferNoteChange, TransferRequest } from "../../storage/TransferJournal";
 import { linearizeTree, normalizeMetadata } from "../../storage/serializer";
-import type { ArborOutputProfile, ArborOutputState, BranchBlockId, BranchHistoryEntry, BranchTreeMetadata, BranchTreeMutationResult, ImportedBranchDocument, ArborOverviewOrientation } from "../../types";
+import type { ArborOutputProfile, ArborOutputState, BranchBlockId, BranchHistoryEntry, BranchTreeMetadata, BranchTreeMutationResult, ImportedBranchDocument, ArborBranchOrientation, ArborOverviewOrientation } from "../../types";
 import { deepClone } from "../../utils";
 import type { EditingSession, LoadedFileIdentity, LoadedFileState } from "./viewTypes";
 
@@ -54,6 +54,16 @@ export class DocumentWriteError extends Error {
 }
 
 type WriteLifetime = LoadedFileIdentity;
+const orientationFields = ["overviewOrientation", "branchOrientation"] as const;
+type OrientationField = typeof orientationFields[number];
+
+function copyOrientations(dest: BranchTreeMetadata, source: BranchTreeMetadata | null): void {
+  for (const field of orientationFields) {
+    const orientation = source?.[field];
+    if (orientation) dest[field] = orientation;
+    else delete dest[field];
+  }
+}
 
 export function buildLoadedFileState(
   parsed: ReturnType<typeof parseBranchDocument>,
@@ -137,16 +147,19 @@ export class DocumentController {
     const before = parseBranchDocument(baseline).metadata;
     const after = parseBranchDocument(text).metadata;
     if (!before || !after) return false;
-    const previous = normalizeOverviewOrientation(before.overviewOrientation);
-    const next = normalizeOverviewOrientation(after.overviewOrientation);
-    return previous !== next && updateStoredOverviewOrientation(baseline, next, before) === text;
+    const changed = orientationFields.filter(field => before[field] !== after[field]);
+    if (!changed.length) return false;
+    const apply = (fields: OrientationField[]) => fields.reduce((result, field) =>
+      updateStoredOrientation(result, field, after[field] ?? null, before), baseline);
+    // Independent updates can append the optional fields in either order.
+    return apply(changed) === text || (changed.length > 1 && apply(changed.reverse()) === text);
   }
 
   syncOrientationOnlyChange(text: string): boolean {
     const state = this.state;
     if (!state) return false;
     if (state.diskText !== text && !this.orientationOnlyChange(state.diskText, text)) return false;
-    this.acceptOverviewOrientation(normalizeOverviewOrientation(parseBranchDocument(text).metadata?.overviewOrientation));
+    copyOrientations(state.metadata, parseBranchDocument(text).metadata);
     state.diskText = text;
     return true;
   }
@@ -233,9 +246,7 @@ export class DocumentController {
       this.assertLifetime(lifetime);
       this.assertSafeStorageText(text);
       if (text !== baseline && !this.orientationOnlyChange(baseline, text)) throw new DocumentConflictError(lifetime.path);
-      const orientation = normalizeOverviewOrientation(parseBranchDocument(text).metadata?.overviewOrientation);
-      if (orientation) candidate.metadata.overviewOrientation = orientation;
-      else delete candidate.metadata.overviewOrientation;
+      copyOrientations(candidate.metadata, parseBranchDocument(text).metadata);
       return buildBranchDocument(candidate.frontmatter, candidate.linearized.body, candidate.metadata,
         candidate.outputState, candidate.outputError ? candidate.outputRaw : undefined);
     });
@@ -250,22 +261,30 @@ export class DocumentController {
   }
 
   async saveOverviewOrientation(value: ArborOverviewOrientation | null): Promise<void> {
+    await this.saveOrientation("overviewOrientation", value, "Tree Overview");
+  }
+
+  async saveBranchOrientation(value: ArborBranchOrientation | null): Promise<void> {
+    await this.saveOrientation("branchOrientation", value, "Branch Editor");
+  }
+
+  private async saveOrientation(field: OrientationField, value: ArborOverviewOrientation | ArborBranchOrientation | null,
+    viewName: string): Promise<void> {
     const lifetime = this.lifetime();
     if (!lifetime) throw new Error("No Arbor note is loaded");
-    if (value !== null && !normalizeOverviewOrientation(value)) throw new Error("Invalid Tree Overview orientation");
-    await this.enqueue(lifetime, "Change Tree Overview orientation", async () => {
+    if (value !== null && !normalizeOverviewOrientation(value)) throw new Error(`Invalid ${viewName} orientation`);
+    await this.enqueue(lifetime, `Change ${viewName} orientation`, async () => {
       const candidate = deepClone(this.state!);
       const baseline = candidate.diskText;
       const persisted = await this.processWrite(lifetime, text => {
         this.assertLifetime(lifetime);
         this.assertSafeStorageText(text);
         if (text !== baseline && !this.orientationOnlyChange(baseline, text)) throw new DocumentConflictError(lifetime.path);
-        return updateStoredOverviewOrientation(text, value, candidate.metadata);
+        return updateStoredOrientation(text, field, value, candidate.metadata);
       });
       if (!this.isCurrentLifetime(lifetime)) return;
       candidate.diskText = persisted;
-      if (value) candidate.metadata.overviewOrientation = value;
-      else delete candidate.metadata.overviewOrientation;
+      copyOrientations(candidate.metadata, parseBranchDocument(persisted).metadata);
       this.state = candidate;
     });
   }

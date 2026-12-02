@@ -1,7 +1,6 @@
 import { DEFAULT_BLOCK_SEPARATOR, LEGACY_METADATA_MARKER, STRUCTURE_MARKER, VISIBLE_BLOCK_MARKER } from "../constants";
 import {
   BlockLocation,
-  ArborOverviewOrientation,
   BranchBlock,
   BranchBlockId,
   BranchTreeMetadata,
@@ -12,24 +11,22 @@ import { buildLinearOrder } from "../model/tree";
 import { normalizeBlockAppearance } from "../model/blockAppearance";
 import { maskCodeExamples } from "./codeExamples";
 import type { StorageSourceMap } from "./sourceMap";
+import { normalizeOverviewOrientation } from "../overviewOrientation";
+import { normalizeBranchOrientation } from "../branchOrientation";
 
 const VISIBLE_BLOCK_MARKER_PATTERN = VISIBLE_BLOCK_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const VISIBLE_BLOCK_LINE_PATTERN = new RegExp(
   `^<!--\\s*${VISIBLE_BLOCK_MARKER_PATTERN}\\s+id="([^"]+)"\\s+parent="([^"]*)"\\s+order="(\\d+)"\\s*-->$`
 );
 
-function normalizeOverviewOrientation(value: unknown): ArborOverviewOrientation | undefined {
-  return value === "horizontal" || value === "vertical-top-down" || value === "vertical-bottom-up"
-    ? value
-    : undefined;
-}
-
 export function normalizeMetadata(metadata: BranchTreeMetadata): BranchTreeMetadata {
-  const { overviewOrientation: rawOverviewOrientation, ...rest } = metadata;
+  const { overviewOrientation: rawOverviewOrientation, branchOrientation: rawBranchOrientation, ...rest } = metadata;
   const overviewOrientation = normalizeOverviewOrientation(rawOverviewOrientation);
+  const branchOrientation = normalizeBranchOrientation(rawBranchOrientation);
   return {
     ...rest,
     ...(overviewOrientation ? { overviewOrientation } : {}),
+    ...(branchOrientation ? { branchOrientation } : {}),
     version: 1,
     prefix: metadata.prefix ?? "",
     blocks: metadata.blocks.map((block) => {
@@ -240,6 +237,7 @@ export function buildStructureBlock(metadata: BranchTreeMetadata, sourceMap?: St
     version: 2,
     ...(sourceMap ? { sourceMap } : {}),
     ...(normalized.overviewOrientation ? { overviewOrientation: normalized.overviewOrientation } : {}),
+    ...(normalized.branchOrientation ? { branchOrientation: normalized.branchOrientation } : {}),
     blocks: normalized.blocks.map((block) => ({
       id: block.id,
       parent: block.parentId,
@@ -265,6 +263,7 @@ export function parseStructureBlock(raw: string): BranchTreeMetadata | null {
       version?: unknown;
       blocks?: unknown;
       overviewOrientation?: unknown;
+      branchOrientation?: unknown;
     };
     if (parsed["arbor-plugin"] !== "tree" || parsed.version !== 2 || !Array.isArray(parsed.blocks)) {
       return null;
@@ -296,7 +295,9 @@ export function parseStructureBlock(raw: string): BranchTreeMetadata | null {
     }
 
     const overviewOrientation = normalizeOverviewOrientation(parsed.overviewOrientation);
-    return normalizeMetadata({ version: 1, prefix: "", blocks, ...(overviewOrientation ? { overviewOrientation } : {}) });
+    const branchOrientation = normalizeBranchOrientation(parsed.branchOrientation);
+    return normalizeMetadata({ version: 1, prefix: "", blocks,
+      ...(overviewOrientation ? { overviewOrientation } : {}), ...(branchOrientation ? { branchOrientation } : {}) });
   } catch {
     return null;
   }

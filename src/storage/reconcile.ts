@@ -203,6 +203,7 @@ function mergeMarkerMetadataWithStoredExtras(
     return {
       ...markerMetadata,
       ...(storedMetadata.overviewOrientation ? { overviewOrientation: storedMetadata.overviewOrientation } : {}),
+      ...(storedMetadata.branchOrientation ? { branchOrientation: storedMetadata.branchOrientation } : {}),
       blocks: mergedBlocks
     };
   }
@@ -212,6 +213,7 @@ function mergeMarkerMetadataWithStoredExtras(
   return {
     ...markerMetadata,
     ...(storedMetadata.overviewOrientation ? { overviewOrientation: storedMetadata.overviewOrientation } : {}),
+    ...(storedMetadata.branchOrientation ? { branchOrientation: storedMetadata.branchOrientation } : {}),
     blocks: [
       ...storedMetadata.blocks.flatMap((block) => {
         const merged = mergedById.get(block.id);
@@ -307,7 +309,8 @@ export function loadImportedBranchDocument(text: string): ImportedBranchDocument
   return withOutputState({
     metadata: {
       ...importedMetadata,
-      ...(parsed.metadata?.overviewOrientation ? { overviewOrientation: parsed.metadata.overviewOrientation } : {})
+      ...(parsed.metadata?.overviewOrientation ? { overviewOrientation: parsed.metadata.overviewOrientation } : {}),
+      ...(parsed.metadata?.branchOrientation ? { branchOrientation: parsed.metadata.branchOrientation } : {})
     },
     origin: getRootBlocks(importedMetadata).length > 0 ? "imported" : "metadata",
     staleMetadata: null,

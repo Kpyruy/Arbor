@@ -48,6 +48,7 @@ interface ArborSettingDefinition {
 export const DEFAULT_SETTINGS: ArborSettings = {
   layoutDirection: "ltr",
   overviewOrientation: "horizontal",
+  branchOrientation: "horizontal",
   activeThemeId: AUTOMATIC_THEME_ID,
   customThemes: [],
   defaultPresentationMode: "editor",
