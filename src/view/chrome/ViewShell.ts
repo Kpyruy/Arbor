@@ -510,7 +510,7 @@ export class ViewShell {
   syncNavigationHistory(): void {
     const history = this.elements.frameEl?.querySelector<HTMLElement>(".arbor-navigation-history");
     if (!history) return;
-    history.hidden = this.port.read.getMode() === "output";
+    history.hidden = !Platform.isMobile || this.port.read.getMode() === "output";
     for (const direction of ["back", "forward"] as const) {
       const button = history.querySelector<HTMLButtonElement>(`[data-history-direction="${direction}"]`);
       if (button) button.disabled = !this.port.history?.canGo(direction);

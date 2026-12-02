@@ -16,7 +16,11 @@ it.each(["editor", "overview"] as const)("returns to the pre-search card and cam
   const back = test.root.querySelector<HTMLButtonElement>('[data-history-direction="back"]')!;
   const forward = test.root.querySelector<HTMLButtonElement>('[data-history-direction="forward"]')!;
   const selection = () => test.view.documentController.getState()?.selectedBlockId;
+  const shortcut = (key: string) => viewport.dispatchEvent(new test.win.KeyboardEvent("keydown", {
+    key, altKey: true, bubbles: true, cancelable: true
+  }));
   try {
+    expect(test.root.querySelector<HTMLElement>(".arbor-navigation-history")?.hidden).toBe(true);
     expect(back.disabled).toBe(true);
     test.view.selectBlock("second");
     await test.view.renderNow();
@@ -37,14 +41,14 @@ it.each(["editor", "overview"] as const)("returns to the pre-search card and cam
     await test.view.renderNow();
     viewport.scrollTo({ left: 210, top: 54 });
     if (ancestor) ancestor.scrollTop = 0;
-    back.click();
+    shortcut("ArrowLeft");
     await test.settle();
     expect(selection()).toBe("second");
     expect(viewport.scrollLeft).toBe(140);
     expect(viewport.scrollTop).toBe(35);
     if (ancestor) expect(ancestor.scrollTop).toBe(67);
     expect(forward.disabled).toBe(false);
-    forward.click();
+    shortcut("ArrowRight");
     await test.settle();
     expect(selection()).toBe("leaf");
     expect(viewport.scrollLeft).toBe(210);
