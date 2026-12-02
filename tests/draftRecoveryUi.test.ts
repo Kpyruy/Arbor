@@ -140,6 +140,7 @@ async function fixture() {
     ingestion: { cancelPending() {}, close() {} },
     ingestionRouting: { clearGesture() {} },
     dragDropController: { reset() { overviewEffects.push("reset-drag"); } },
+    branchViewport: { cancelSelectionResize() {} },
     contentEl: { win: { navigator: { clipboard: { writeText: async (text: string) => { clipboard.push(text); } } } } },
     reportActionError: (error: unknown) => errors.push(error),
     onLoadFile: async () => { view.loadGeneration += 1; editor.reset(); controller.reset(); view.file = file; controller.replaceLoadedState((await controller.readLoadedFileState(file, "first")).state); },

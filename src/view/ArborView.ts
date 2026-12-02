@@ -642,6 +642,7 @@ export class ArborView extends FileView {
       },
       center: target => this.centerActiveZoomTarget(target),
       onEnabledChanged: enabled => {
+        if (enabled) this.branchViewport.cancelSelectionResize();
         if (!enabled) {
           this.branchViewport.clearFitAnchor();
           this.stopHorizontalScrollMotion();
@@ -1560,6 +1561,7 @@ export class ArborView extends FileView {
 
   refreshBranchOrientation(): void {
     if (this.presentationMode !== "editor") return;
+    this.branchViewport.cancelSelectionResize();
     this.stopHorizontalScrollMotion();
     this.branchViewport.clearFitAnchor();
     this.branchViewport.cleanupViewportPan();
@@ -1673,6 +1675,7 @@ export class ArborView extends FileView {
       this.ingestion.cancelPending();
       this.ingestionRouting.clearGesture();
       this.dragDropController.reset();
+      this.branchViewport.cancelSelectionResize();
       this.presentationMode = "overview";
       this.render();
     }), error => this.reportActionError(error));
@@ -1696,6 +1699,7 @@ export class ArborView extends FileView {
     this.finishBlockSelection();
     this.navigationHistory.interrupt();
     this.activeZoom.disable();
+    this.branchViewport.cancelSelectionResize();
     this.dragDropController.reset();
     this.ingestion.cancelPending();
     this.ingestionRouting.clearGesture();
@@ -2090,6 +2094,7 @@ export class ArborView extends FileView {
     this.zoomController.clearOverviewZoomFrame();
     this.zoomController.clearTouchZoomFrame();
     this.activeZoom.disable();
+    this.branchViewport.cancelSelectionResize();
     this.stopHorizontalScrollMotion();
     this.overviewViewport.discardPendingRestore();
     this.overview.clearPendingSelectionScroll();
@@ -2244,10 +2249,14 @@ export class ArborView extends FileView {
     const columns = this.compactLayout && this.getBranchOrientation() === "horizontal"
       ? compactColumns(allColumns, this.state.selectedBlockId) : allColumns;
     const preservedSceneWidth = this.armSceneWidthForPendingScroll(columns.length);
+    const verticalSelection = this.pendingScrollBlockId && !this.shouldSnapViewportAfterDirectionChange
+      && this.getBranchOrientation() !== "horizontal"
+      ? this.branchViewport.captureVerticalSelection(this.pendingScrollBlockId) : null;
     await this.branchRenderer.syncColumns(columns, this.viewContext);
     if (!isCurrent()) return;
     this.syncBlockSelection();
     this.alignColumnsToActivePath();
+    if (verticalSelection) this.branchViewport.animateVerticalSelection(verticalSelection);
     await this.preview.syncPreview(this.viewContext);
     if (!isCurrent()) return;
     this.applyPendingFocusAndScroll(preservedSceneWidth);
@@ -2949,6 +2958,7 @@ export class ArborView extends FileView {
       return;
     }
     if (this.getBranchOrientation() !== "horizontal") {
+      this.branchViewport.cancelSelectionResize();
       this.alignColumnsToActivePath();
       const viewport = this.columnsViewportEl;
       const card = this.columnsEl?.querySelector<HTMLElement>(".arbor-card.is-active");

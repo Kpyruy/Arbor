@@ -3458,3 +3458,12 @@
 .arbor-view.is-vertical-branch .arbor-card.has-truncated-content:not(.is-active, .is-on-path, .is-editing) > .arbor-card-content {
   mask-image: linear-gradient(to bottom, black calc(100% - 1.4em), transparent);
 }
+
+.arbor-view.is-vertical-branch .arbor-card.is-selection-resizing {
+  display: flex;
+  flex-direction: column;
+}
+
+.arbor-view.is-vertical-branch .arbor-card.is-selection-resizing > .arbor-card-content {
+  max-height: none;
+}

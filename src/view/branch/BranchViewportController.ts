@@ -26,12 +26,20 @@ export interface BranchFocusRequest {
   preservedSceneWidth: number;
 }
 
+interface VerticalSelectionSnapshot {
+  heights: { card: HTMLElement; height: number }[];
+  rows: { row: HTMLElement; left: number }[];
+  scrollTop: number;
+}
+
 export class BranchViewportController {
   private readonly work = new ViewWorkScope();
   private focusFrame: (() => void) | null = null;
   private layoutFrame: (() => void) | null = null;
   private scrollFrame: (() => void) | null = null;
   private scrollTarget: { viewport: HTMLElement; left: number; top: number } | null = null;
+  private readonly selectionAnimations = new Map<HTMLElement, Animation>();
+  private resizingSelection: HTMLElement | null = null;
   private fitAnchor: { card: HTMLElement; viewport: HTMLElement; x: number; y: number; height: number } | null = null;
   private alignments = new WeakMap<HTMLElement, { target: HTMLElement; natural: number }>();
   private panState: { pointerId: number; startClientX: number; startClientY: number; left: number; top: number; vertical: boolean; dragging: boolean } | null = null;
@@ -51,6 +59,7 @@ export class BranchViewportController {
   }
 
   beginBranchPinch(viewport: HTMLElement, midpoint: TouchPoint): void {
+    this.cancelSelectionResize();
     this.stopHorizontalScrollMotion(false);
     this.layoutFrame?.();
     this.focusFrame?.();
@@ -109,6 +118,77 @@ export class BranchViewportController {
     });
   }
 
+  captureVerticalSelection(id: BranchBlockId): VerticalSelectionSnapshot | null {
+    const { columns, viewport } = this.port.getElements();
+    if (!columns || !viewport || this.pinch || this.port.isActiveZoom?.()
+      || viewport.win.matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+    const active = columns.querySelector<HTMLElement>(".arbor-card.is-active");
+    const incoming = columns.querySelector<HTMLElement>(`.arbor-card[data-block-id="${id}"]`);
+    if (!active || active === incoming) return null;
+    const heights = [active, incoming].flatMap(card => card && typeof card.animate === "function" && !card.classList.contains("is-editing")
+      ? [{ card, height: card.getBoundingClientRect().height }] : []);
+    const rows = Array.from(columns.querySelectorAll<HTMLElement>(".arbor-card-list"))
+      .filter(row => typeof row.animate === "function")
+      .map(row => ({ row, left: row.getBoundingClientRect().left }));
+    const scrollTop = viewport.scrollTop;
+    this.cancelSelectionResize();
+    return { heights, rows, scrollTop };
+  }
+
+  animateVerticalSelection(snapshot: VerticalSelectionSnapshot): void {
+    const { columns, viewport } = this.port.getElements();
+    const selected = columns?.querySelector<HTMLElement>(".arbor-card.is-active");
+    if (!columns || !viewport || !selected || this.port.isActiveZoom?.()) return;
+    const changes = snapshot.heights.flatMap(({ card, height }) => {
+      if (!columns.contains(card) || card.classList.contains("is-editing")) return [];
+      const end = card.getBoundingClientRect().height;
+      return height > 0 && end > 0 && Math.abs(end - height) > 1 ? [{ card, height, end }] : [];
+    });
+    const shifts = snapshot.rows.flatMap(({ row, left }) => {
+      if (!columns.contains(row)) return [];
+      const shift = left - row.getBoundingClientRect().left;
+      return Math.abs(shift) > 1 ? [{ row, shift }] : [];
+    });
+    if (!changes.length && !shifts.length) return;
+    const target = this.verticalRevealPosition(selected, viewport);
+    const maxTop = viewport.scrollHeight - viewport.clientHeight;
+    this.resizingSelection = selected;
+    for (const { card, height, end } of changes) {
+      card.classList.add("is-selection-resizing");
+      const keyframe = (value: number) => ({ height: `${value}px`, maxHeight: `${value}px` });
+      this.animateSelectionElement(card, [keyframe(height), keyframe(end)]);
+    }
+    for (const { row, shift } of shifts) {
+      this.animateSelectionElement(row, [{ translate: `${shift}px` }, { translate: "0px" }]);
+    }
+    // Measure the destination at final layout, but start the camera at the old scroll.
+    viewport.scrollTop = snapshot.scrollTop;
+    this.animateViewportScrollTo(viewport, target.left, target.top, true, maxTop);
+  }
+
+  private animateSelectionElement(element: HTMLElement, keyframes: Keyframe[]): void {
+    const animation = element.animate(keyframes, {
+      duration: 250, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "backwards"
+    });
+    this.selectionAnimations.set(element, animation);
+    const cleanup = () => {
+      if (this.selectionAnimations.get(element) !== animation) return;
+      this.selectionAnimations.delete(element);
+      element.classList.remove("is-selection-resizing");
+      if (!this.selectionAnimations.size) this.resizingSelection = null;
+    };
+    void animation.finished.then(cleanup, cleanup);
+  }
+
+  cancelSelectionResize(): void {
+    for (const [card, animation] of this.selectionAnimations) {
+      animation.cancel();
+      card.classList.remove("is-selection-resizing");
+    }
+    this.selectionAnimations.clear();
+    this.resizingSelection = null;
+  }
+
   applyPendingFocusAndScroll(request: BranchFocusRequest): void {
     this.focusFrame?.();
     this.focusFrame = this.work.frame(this.port.getElements().root.win, () => {
@@ -153,7 +233,9 @@ export class BranchViewportController {
         const scrollCard = columns.querySelector<HTMLElement>(`.arbor-card[data-block-id="${request.scrollBlockId}"]`) ?? activeCard;
         if (scrollCard) {
           this.animateSelectedCard(request.scrollBlockId);
-          if (!this.port.isActiveZoom?.()) this.scrollCardIntoHorizontalView(scrollCard, viewport, request.preservedSceneWidth, request.snap);
+          if (!this.port.isActiveZoom?.() && scrollCard !== this.resizingSelection) {
+            this.scrollCardIntoHorizontalView(scrollCard, viewport, request.preservedSceneWidth, request.snap);
+          }
         }
       } else if (!this.port.isActiveZoom?.()) {
         this.releasePreservedSceneWidth();
@@ -235,13 +317,19 @@ export class BranchViewportController {
     stage.classList.toggle("has-hidden-right", canScroll && viewport.scrollLeft + viewport.clientWidth < viewport.scrollWidth - 2);
   }
 
+  private verticalRevealPosition(card: HTMLElement, viewport: HTMLElement) {
+    const bounds = viewport.getBoundingClientRect();
+    const target = card.getBoundingClientRect();
+    return {
+      left: viewport.scrollLeft + (target.left + target.right - bounds.left - bounds.right) / 2,
+      top: viewport.scrollTop + (target.top < bounds.top + 16 || target.height > bounds.height - 32
+        ? target.top - bounds.top - 16 : Math.max(0, target.bottom - bounds.bottom + 16))
+    };
+  }
+
   scrollCardIntoHorizontalView(card: HTMLElement, viewport: HTMLElement, preservedSceneWidth = 0, snap = false): void {
     if (this.getBranchAxes().depth === "y") {
-      const bounds = viewport.getBoundingClientRect();
-      const target = card.getBoundingClientRect();
-      const left = viewport.scrollLeft + (target.left + target.right - bounds.left - bounds.right) / 2;
-      const top = viewport.scrollTop + (target.top < bounds.top + 16 || target.height > bounds.height - 32
-        ? target.top - bounds.top - 16 : Math.max(0, target.bottom - bounds.bottom + 16));
+      const { left, top } = this.verticalRevealPosition(card, viewport);
       if (snap || viewport.win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         this.stopHorizontalScrollMotion(false);
         viewport.scrollLeft = left;
@@ -437,6 +525,7 @@ export class BranchViewportController {
 
   reset(): void {
     this.pinch = null;
+    this.cancelSelectionResize();
     this.clearFitAnchor();
     this.touchColumns.reset();
     this.alignments = new WeakMap();
@@ -470,9 +559,10 @@ export class BranchViewportController {
     this.port.getElements().columns?.setCssProps({ "--arbor-columns-min-width": "max-content" });
   }
 
-  private animateViewportScrollTo(viewport: HTMLElement, left: number, top = viewport.scrollTop, deduplicate = false): void {
+  private animateViewportScrollTo(viewport: HTMLElement, left: number, top = viewport.scrollTop, deduplicate = false,
+    maxTop = viewport.scrollHeight - viewport.clientHeight): void {
     const targetLeft = Math.max(0, Math.min(left, viewport.scrollWidth - viewport.clientWidth));
-    const targetTop = Math.max(0, Math.min(top, viewport.scrollHeight - viewport.clientHeight));
+    const targetTop = Math.max(0, Math.min(top, maxTop));
     if (deduplicate && this.scrollFrame && this.scrollTarget?.viewport === viewport
       && Math.abs(this.scrollTarget.left - targetLeft) < 1 && Math.abs(this.scrollTarget.top - targetTop) < 1) return;
     this.stopHorizontalScrollMotion(false);

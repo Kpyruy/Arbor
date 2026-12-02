@@ -4,6 +4,49 @@ import { ingestionHarness, loadIngestionView } from "./helpers/ingestionHarness"
 beforeAll(loadIngestionView);
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([false, true])("interpolates sibling height on selection unless reduced motion is requested (%s)", async reducedMotion => {
+  const test = await ingestionHarness();
+  test.settings.branchOrientation = "vertical-top-down";
+  test.win.matchMedia = () => ({ matches: reducedMotion }) as MediaQueryList;
+  try {
+    await test.view.renderNow();
+    const tall = test.card("second");
+    const row = tall.closest<HTMLElement>(".arbor-card-list")!;
+    let midMotion: number | null = null;
+    const frames: Keyframe[][] = [];
+    const rowFrames: Keyframe[][] = [];
+    const cancel = vi.fn(() => { midMotion = null; });
+    tall.getBoundingClientRect = () => new test.win.DOMRect(400, 100, 300,
+      midMotion ?? (tall.classList.contains("is-active") ? 520 : 120));
+    tall.animate = (keyframes) => {
+      frames.push(keyframes as Keyframe[]);
+      return { cancel, finished: new Promise(() => {}) } as unknown as Animation;
+    };
+    row.getBoundingClientRect = () => new test.win.DOMRect(tall.classList.contains("is-active") ? 100 : 400, 100, 612, 520);
+    row.animate = keyframes => {
+      rowFrames.push(keyframes as Keyframe[]);
+      return { cancel() {}, finished: new Promise(() => {}) } as unknown as Animation;
+    };
+
+    test.view.selectBlock("second");
+    await test.view.renderNow();
+    expect(tall.classList.contains("is-active")).toBe(true);
+    if (reducedMotion) {
+      expect(frames).toEqual([]);
+      expect(rowFrames).toEqual([]);
+      return;
+    }
+
+    expect(frames).toEqual([[expect.objectContaining({ height: "120px" }), expect.objectContaining({ height: "520px" })]]);
+    expect(rowFrames).toEqual([[{ translate: "300px" }, { translate: "0px" }]]);
+    midMotion = 260;
+    test.view.selectBlock("first");
+    await test.view.renderNow();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(frames.at(-1)).toEqual([expect.objectContaining({ height: "260px" }), expect.objectContaining({ height: "120px" })]);
+  } finally { await test.view.onClose(); }
+});
+
 async function fixture() {
   const test = await ingestionHarness();
   test.settings.branchOrientation = "vertical-bottom-up";
