@@ -7,6 +7,7 @@ import type { TouchPoint } from "../../mobile";
 import { TouchColumnViewport } from "./TouchColumnViewport";
 import { getBranchAxes, resolveBranchOrientation } from "../../branchOrientation";
 import { measureBranchRow, planBranchRows } from "./branchAxisGeometry";
+import { ViewWorkScope } from "../runtime/ViewWorkScope";
 
 export interface BranchViewportPort {
   isActiveZoom?(): boolean;
@@ -26,12 +27,14 @@ export interface BranchFocusRequest {
 }
 
 export class BranchViewportController {
-  private focusFrame: number | null = null;
-  private layoutFrame: number | null = null;
-  private horizontalScrollFrame: number | null = null;
-  private horizontalTarget: { viewport: HTMLElement; left: number } | null = null;
+  private readonly work = new ViewWorkScope();
+  private focusFrame: (() => void) | null = null;
+  private layoutFrame: (() => void) | null = null;
+  private scrollFrame: (() => void) | null = null;
+  private scrollTarget: { viewport: HTMLElement; left: number; top: number } | null = null;
+  private fitAnchor: { card: HTMLElement; viewport: HTMLElement; x: number; y: number; height: number } | null = null;
   private alignments = new WeakMap<HTMLElement, { target: HTMLElement; natural: number }>();
-  private panState: { pointerId: number; startClientX: number; startScrollLeft: number; dragging: boolean } | null = null;
+  private panState: { pointerId: number; startClientX: number; startClientY: number; left: number; top: number; vertical: boolean; dragging: boolean } | null = null;
   private pinch: { viewport: HTMLElement; vertical: HTMLElement; card: HTMLElement; before: DOMRect; fraction: TouchPoint; midpoint: TouchPoint } | null = null;
   private readonly touchColumns = new TouchColumnViewport();
 
@@ -49,8 +52,8 @@ export class BranchViewportController {
 
   beginBranchPinch(viewport: HTMLElement, midpoint: TouchPoint): void {
     this.stopHorizontalScrollMotion(false);
-    if (this.layoutFrame !== null) window.cancelAnimationFrame(this.layoutFrame);
-    if (this.focusFrame !== null) window.cancelAnimationFrame(this.focusFrame);
+    this.layoutFrame?.();
+    this.focusFrame?.();
     this.layoutFrame = this.focusFrame = null;
     const bounds = viewport.getBoundingClientRect();
     const hit = viewport.ownerDocument.elementFromPoint?.(bounds.left + midpoint.x, bounds.top + midpoint.y);
@@ -69,6 +72,7 @@ export class BranchViewportController {
   commitBranchPinch(viewport: HTMLElement, midpoint: TouchPoint): void {
     const anchor = this.pinch;
     if (!anchor || anchor.viewport !== viewport || !anchor.card.isConnected) return;
+    if (this.getBranchAxes().depth === "y") this.alignColumnsToActivePath(true);
     const after = anchor.card.getBoundingClientRect();
     const delta = anchorCompensation(anchor.before, after, anchor.fraction, {
       x: midpoint.x - anchor.midpoint.x, y: midpoint.y - anchor.midpoint.y
@@ -86,7 +90,7 @@ export class BranchViewportController {
 
   revealCompactSelection(): void {
     if (this.pinch) return;
-    if (!this.port.isCompact() || this.getBranchAxes().depth === "y") return;
+    if (!this.port.isCompact()) return;
     const { viewport, columns } = this.port.getElements();
     const card = columns?.querySelector<HTMLElement>(".arbor-card.is-active");
     if (!viewport || !card) return;
@@ -98,19 +102,16 @@ export class BranchViewportController {
 
   scheduleColumnAlignment(): void {
     if (this.pinch) return;
-    if (this.layoutFrame !== null) {
-      window.cancelAnimationFrame(this.layoutFrame);
-    }
-
-    this.layoutFrame = window.requestAnimationFrame(() => {
+    this.layoutFrame?.();
+    this.layoutFrame = this.work.frame(this.port.getElements().root.win, () => {
       this.layoutFrame = null;
       this.alignColumnsToActivePath();
     });
   }
 
   applyPendingFocusAndScroll(request: BranchFocusRequest): void {
-    if (this.focusFrame !== null) window.cancelAnimationFrame(this.focusFrame);
-    this.focusFrame = window.requestAnimationFrame(() => {
+    this.focusFrame?.();
+    this.focusFrame = this.work.frame(this.port.getElements().root.win, () => {
       this.focusFrame = null;
       const { viewport, columns, previewContent } = this.port.getElements();
       if (!columns || !viewport) return;
@@ -179,24 +180,51 @@ export class BranchViewportController {
   }
 
   stopHorizontalScrollMotion(releasePreservedWidth = true): void {
-    if (this.horizontalScrollFrame !== null) {
-      window.cancelAnimationFrame(this.horizontalScrollFrame);
-      this.horizontalScrollFrame = null;
-    }
-    this.horizontalTarget = null;
+    this.scrollFrame?.();
+    this.scrollFrame = null;
+    this.scrollTarget = null;
     if (releasePreservedWidth) this.releasePreservedSceneWidth();
   }
 
-  centerActiveTarget(viewport: HTMLElement, left: number): void {
-    const target = Math.max(0, Math.min(left, viewport.scrollWidth - viewport.clientWidth));
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  clearFitAnchor(): void { this.fitAnchor = null; }
+
+  compensateVerticalReflow(card: HTMLElement, viewport: HTMLElement): void {
+    const previous = this.fitAnchor;
+    if (previous?.card !== card || previous.viewport !== viewport) return;
+    const after = this.readFitAnchor(card, viewport);
+    const center = Math.max(previous.height, after.height) <= viewport.clientHeight - 48;
+    const x = after.x - previous.x;
+    const y = after.y - previous.y + (center ? (after.height - previous.height) / 2 : 0);
+    if (Math.hypot(x, y) <= 0.5) return;
+    this.stopHorizontalScrollMotion(false);
+    viewport.scrollLeft += x;
+    viewport.scrollTop += y;
+  }
+
+  private readFitAnchor(card: HTMLElement, viewport: HTMLElement) {
+    const bounds = viewport.getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    return { card, viewport, x: viewport.scrollLeft + rect.left + rect.width / 2 - bounds.left,
+      y: viewport.scrollTop + rect.top - bounds.top, height: rect.height };
+  }
+
+  centerActiveTarget(card: HTMLElement, viewport: HTMLElement, immediate: boolean): void {
+    const vertical = this.getBranchAxes().depth === "y";
+    const bounds = viewport.getBoundingClientRect();
+    const target = card.getBoundingClientRect();
+    const padding = target.height > viewport.clientHeight - 48 ? 24 : (viewport.clientHeight - target.height) / 2;
+    const left = viewport.scrollLeft + target.left + target.width / 2 - bounds.left - viewport.clientLeft - viewport.clientWidth / 2;
+    const top = vertical ? viewport.scrollTop + target.top - bounds.top - viewport.clientTop - padding : 0;
+    this.fitAnchor = vertical && !immediate ? this.readFitAnchor(card, viewport) : null;
+    if (immediate || viewport.win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       this.stopHorizontalScrollMotion(false);
-      viewport.scrollLeft = target;
+      viewport.scrollLeft = left;
+      if (vertical || immediate) viewport.scrollTop = top;
       this.syncViewportEdgeFades();
       this.releasePreservedSceneWidth();
       return;
     }
-    this.animateViewportScrollTo(viewport, target, true);
+    this.animateViewportScrollTo(viewport, left, vertical ? top : viewport.scrollTop, true);
   }
 
   syncViewportEdgeFades(): void {
@@ -211,12 +239,17 @@ export class BranchViewportController {
     if (this.getBranchAxes().depth === "y") {
       const bounds = viewport.getBoundingClientRect();
       const target = card.getBoundingClientRect();
-      viewport.scrollLeft += (target.left + target.right - bounds.left - bounds.right) / 2;
-      if (target.top < bounds.top + 16) viewport.scrollTop += target.top - bounds.top - 16;
-      else if (target.bottom > bounds.bottom - 16) {
-        viewport.scrollTop += Math.min(target.bottom - bounds.bottom + 16, target.top - bounds.top - 16);
+      const left = viewport.scrollLeft + (target.left + target.right - bounds.left - bounds.right) / 2;
+      const top = viewport.scrollTop + (target.top < bounds.top + 16 || target.height > bounds.height - 32
+        ? target.top - bounds.top - 16 : Math.max(0, target.bottom - bounds.bottom + 16));
+      if (snap || viewport.win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        this.stopHorizontalScrollMotion(false);
+        viewport.scrollLeft = left;
+        viewport.scrollTop = top;
+        this.syncViewportEdgeFades();
+      } else {
+        this.animateViewportScrollTo(viewport, left, top, true);
       }
-      this.syncViewportEdgeFades();
       return;
     }
     if (this.port.isCompact()) {
@@ -261,8 +294,8 @@ export class BranchViewportController {
     this.animateViewportScrollTo(viewport, targetLeft);
   }
 
-  alignColumnsToActivePath(): void {
-    if (this.pinch) return;
+  alignColumnsToActivePath(duringPinch = false): void {
+    if (this.pinch && !duringPinch) return;
     const { viewport, columns } = this.port.getElements();
     const axes = this.getBranchAxes();
     if (axes.depth === "y") {
@@ -279,8 +312,14 @@ export class BranchViewportController {
         return target ? [{ list, extent: measureBranchRow(list.getBoundingClientRect(), target.getBoundingClientRect(), axes.siblingSign) }] : [];
       });
       const plan = planBranchRows(rows.map(row => row.extent), viewport.clientWidth, 16);
+      const active = duringPinch ? null : columns.querySelector<HTMLElement>(".arbor-card.is-active");
+      const before = active && active !== this.fitAnchor?.card ? active.getBoundingClientRect() : null;
       columns.setCssProps({ "--arbor-vertical-scene-width": `${plan.width}px` });
       rows.forEach(({ list }, index) => list.setCssProps({ "--arbor-vertical-row-start": `${plan.starts[index]}px` }));
+      if (active && before) {
+        const after = active.getBoundingClientRect();
+        if (Math.abs(after.left - before.left) > 0.5) viewport.scrollLeft += after.left - before.left;
+      }
       return;
     }
     if (this.port.isCompact() && !this.port.isActiveZoom?.()) {
@@ -340,33 +379,40 @@ export class BranchViewportController {
       }
       // Publishing a rebound column is shared by native and transform alignment.
       if (list.classList.contains("is-rebinding")) {
-        window.requestAnimationFrame(() => list.classList.remove("is-rebinding"));
+        this.work.frame(list.win, () => list.classList.remove("is-rebinding"));
       }
     });
   }
 
   handleViewportPointerDown(event: PointerEvent, viewport: HTMLElement): void {
-    if (event.pointerType === "touch" || this.port.isCompact() || event.button !== 0 || viewport.scrollWidth <= viewport.clientWidth) {
+    const vertical = this.getBranchAxes().depth === "y";
+    if (vertical && event.pointerType === "touch") this.stopHorizontalScrollMotion(false);
+    if (event.pointerType === "touch" || (this.port.isCompact() && !vertical) || event.button !== 0
+      || (viewport.scrollWidth <= viewport.clientWidth && (!vertical || viewport.scrollHeight <= viewport.clientHeight))) {
       return;
     }
     if ((event.target as HTMLElement | null)?.closest(".arbor-card, textarea, button, a, input, select")) {
       return;
     }
-    this.panState = { pointerId: event.pointerId, startClientX: event.clientX, startScrollLeft: viewport.scrollLeft, dragging: false };
+    this.panState = { pointerId: event.pointerId, startClientX: event.clientX, startClientY: event.clientY,
+      left: viewport.scrollLeft, top: viewport.scrollTop, vertical, dragging: false };
     viewport.setPointerCapture(event.pointerId);
   }
   handleViewportPointerMove(event: PointerEvent, viewport: HTMLElement): void {
     const pan = this.panState;
     if (!pan || pan.pointerId !== event.pointerId) return;
-    const delta = event.clientX - pan.startClientX;
+    const x = event.clientX - pan.startClientX;
+    const y = pan.vertical ? event.clientY - pan.startClientY : 0;
     if (!pan.dragging) {
-      if (Math.abs(delta) < 4) {
+      if (Math.hypot(x, y) < 4) {
         return;
       }
       pan.dragging = true;
+      this.stopHorizontalScrollMotion(false);
       viewport.classList.add("is-panning");
     }
-    viewport.scrollLeft = pan.startScrollLeft - delta;
+    viewport.scrollLeft = pan.left - x;
+    if (pan.vertical) viewport.scrollTop = pan.top - y;
     event.preventDefault();
   }
   handleViewportPointerUp(event: PointerEvent, viewport: HTMLElement): void {
@@ -391,10 +437,10 @@ export class BranchViewportController {
 
   reset(): void {
     this.pinch = null;
+    this.clearFitAnchor();
     this.touchColumns.reset();
     this.alignments = new WeakMap();
-    if (this.focusFrame !== null) window.cancelAnimationFrame(this.focusFrame);
-    if (this.layoutFrame !== null) window.cancelAnimationFrame(this.layoutFrame);
+    this.work.reset();
     this.focusFrame = null;
     this.layoutFrame = null;
     this.stopHorizontalScrollMotion();
@@ -407,7 +453,7 @@ export class BranchViewportController {
       card.classList.remove("is-selection-entering");
     });
 
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (this.getBranchAxes().depth === "y" || root.win.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       return;
     }
 
@@ -424,41 +470,50 @@ export class BranchViewportController {
     this.port.getElements().columns?.setCssProps({ "--arbor-columns-min-width": "max-content" });
   }
 
-  private animateViewportScrollTo(viewport: HTMLElement, targetLeft: number, deduplicate = false): void {
-    if (deduplicate && this.horizontalScrollFrame !== null && this.horizontalTarget?.viewport === viewport
-      && Math.abs(this.horizontalTarget.left - targetLeft) < 1) return;
+  private animateViewportScrollTo(viewport: HTMLElement, left: number, top = viewport.scrollTop, deduplicate = false): void {
+    const targetLeft = Math.max(0, Math.min(left, viewport.scrollWidth - viewport.clientWidth));
+    const targetTop = Math.max(0, Math.min(top, viewport.scrollHeight - viewport.clientHeight));
+    if (deduplicate && this.scrollFrame && this.scrollTarget?.viewport === viewport
+      && Math.abs(this.scrollTarget.left - targetLeft) < 1 && Math.abs(this.scrollTarget.top - targetTop) < 1) return;
     this.stopHorizontalScrollMotion(false);
     const startLeft = viewport.scrollLeft;
-    const distance = targetLeft - startLeft;
-    if (Math.abs(distance) < 1) {
-      viewport.scrollLeft = targetLeft;
+    const startTop = viewport.scrollTop;
+    const dx = targetLeft - startLeft;
+    const dy = targetTop - startTop;
+    const distance = Math.hypot(dx, dy);
+    const position = (progress: number) => {
+      viewport.scrollLeft = startLeft + dx * progress;
+      if (dy !== 0) viewport.scrollTop = startTop + dy * progress;
+    };
+    if (distance < 1) {
+      position(1);
       this.syncViewportEdgeFades();
       this.releasePreservedSceneWidth();
       return;
     }
 
-    const duration = Math.max(180, Math.min(320, 170 + Math.abs(distance) * 0.18));
-    const startedAt = performance.now();
-    this.horizontalTarget = { viewport, left: targetLeft };
+    const duration = Math.max(180, Math.min(320, 170 + distance * 0.18));
+    const win = viewport.win;
+    const startedAt = win.performance.now();
+    this.scrollTarget = { viewport, left: targetLeft, top: targetTop };
     const tick = (now: number) => {
       const progress = Math.min(1, (now - startedAt) / duration);
       const eased = progress < 0.5
         ? 4 * progress * progress * progress
         : 1 - Math.pow(-2 * progress + 2, 3) / 2;
 
-      viewport.scrollLeft = startLeft + distance * eased;
+      position(eased);
       if (progress < 1) {
-        this.horizontalScrollFrame = window.requestAnimationFrame(tick);
+        this.scrollFrame = this.work.frame(win, tick);
         return;
       }
 
-      this.horizontalScrollFrame = null;
-      this.horizontalTarget = null;
-      viewport.scrollLeft = targetLeft;
+      this.scrollFrame = null;
+      this.scrollTarget = null;
       this.syncViewportEdgeFades();
       this.releasePreservedSceneWidth();
     };
-    this.horizontalScrollFrame = window.requestAnimationFrame(tick);
+    this.scrollFrame = this.work.frame(win, tick);
   }
 
   private getElementOffsetTopWithin(element: HTMLElement, ancestor: HTMLElement): number {
@@ -466,7 +521,7 @@ export class BranchViewportController {
     let current: HTMLElement | null = element;
     while (current && current !== ancestor) {
       offset += current.offsetTop;
-      current = current.offsetParent instanceof HTMLElement ? current.offsetParent : null;
+      current = current.offsetParent?.instanceOf(HTMLElement) ? current.offsetParent : null;
     }
     return offset;
   }

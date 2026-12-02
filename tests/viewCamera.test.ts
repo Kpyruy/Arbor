@@ -139,7 +139,7 @@ function branchCamera(elements: Partial<{
       getFilePath: () => ""
     },
     getElements: () => ({
-      root: { querySelectorAll: () => [] } as unknown as HTMLElement,
+      root: { win: window, querySelectorAll: () => [] } as unknown as HTMLElement,
       stage: null,
       viewport: null,
       columns: null,
@@ -157,9 +157,11 @@ describe("BranchViewportController", () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("window", { requestAnimationFrame: (cb: FrameRequestCallback) => { frames.push(cb); return frames.length; },
       cancelAnimationFrame: () => {}, matchMedia: () => ({ matches: true }) });
-    const viewport = { scrollLeft: 0, clientWidth: 800, scrollWidth: 2000, classList: { remove: () => {} } } as unknown as HTMLElement;
+    const viewport = { win: window, scrollLeft: 0, clientWidth: 800, clientLeft: 0, scrollWidth: 2000,
+      getBoundingClientRect: () => ({ left: 0 }), classList: { remove: () => {} } } as unknown as HTMLElement;
+    const card = { getBoundingClientRect: () => ({ left: 950, width: 100 }) } as unknown as HTMLElement;
     const camera = branchCamera({ viewport });
-    camera.centerActiveTarget(viewport, 600);
+    camera.centerActiveTarget(card, viewport, false);
     expect(viewport.scrollLeft).toBe(600);
     expect(frames).toHaveLength(0);
     camera.reset();
@@ -193,18 +195,21 @@ describe("BranchViewportController", () => {
     let id = 0;
     vi.stubGlobal("window", {
       requestAnimationFrame: (cb: FrameRequestCallback) => { frames.set(++id, cb); return id; },
-      cancelAnimationFrame: (key: number) => frames.delete(key)
+      cancelAnimationFrame: (key: number) => frames.delete(key),
+      matchMedia: () => ({ matches: false }), performance
     });
     let clock = 0;
     vi.spyOn(performance, "now").mockImplementation(() => clock);
-    const viewport = { scrollLeft: 0, classList: { remove: () => {} } } as unknown as HTMLElement;
+    const viewport = { win: window, scrollLeft: 0, scrollTop: 0, clientWidth: 800, clientLeft: 0, scrollWidth: 2000,
+      clientHeight: 450, scrollHeight: 450, getBoundingClientRect: () => ({ left: 0 }),
+      classList: { remove: () => {} } } as unknown as HTMLElement;
+    const card = { getBoundingClientRect: () => ({ left: 950 - viewport.scrollLeft, width: 100 }) } as unknown as HTMLElement;
     const camera = branchCamera({ viewport });
-    const pan = camera as unknown as { animateViewportScrollTo(viewport: HTMLElement, left: number, deduplicate: boolean): void };
-    pan.animateViewportScrollTo(viewport, 600, true);
+    camera.centerActiveTarget(card, viewport, false);
     clock = 100;
     for (const [key, cb] of [...frames]) { frames.delete(key); cb(clock); }
     expect(viewport.scrollLeft).toBeGreaterThan(0);
-    pan.animateViewportScrollTo(viewport, 600, true);
+    camera.centerActiveTarget(card, viewport, false);
     clock = 320;
     for (const [key, cb] of [...frames]) { frames.delete(key); cb(clock); }
     expect(viewport.scrollLeft).toBe(600);
@@ -253,10 +258,14 @@ describe("BranchViewportController", () => {
     const cancelAnimationFrame = vi.fn();
     vi.stubGlobal("window", {
       requestAnimationFrame: vi.fn(() => nextFrame++),
-      cancelAnimationFrame
+      cancelAnimationFrame, performance
     });
     const viewport = {
+      win: window,
       scrollLeft: 0,
+      scrollTop: 0,
+      clientHeight: 450,
+      scrollHeight: 450,
       clientWidth: 800,
       scrollWidth: 1600,
       getBoundingClientRect: () => ({ left: 0, right: 800 })
@@ -337,7 +346,7 @@ describe("BranchViewportController", () => {
     };
     const camera = new BranchViewportController({
       read: { getState: () => null, getSettings: fixtureSettings, getMode: () => "editor", getFilePath: () => "" },
-      getElements: () => ({ root: { querySelectorAll: () => [] } as unknown as HTMLElement, stage: null, viewport, columns, previewContent }),
+      getElements: () => ({ root: { win: window, querySelectorAll: () => [] } as unknown as HTMLElement, stage: null, viewport, columns, previewContent }),
       getSession: () => session,
       isCompact: () => false,
       consumeAutofocus

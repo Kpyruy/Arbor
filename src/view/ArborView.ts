@@ -283,20 +283,19 @@ export class ArborView extends FileView {
   }
 
   private centerActiveZoomTarget({ card, viewport }: ActiveZoomTarget, immediate = false): void {
+    if (this.presentationMode === "editor") {
+      this.branchViewport.centerActiveTarget(card, viewport, immediate);
+      return;
+    }
     if (this.presentationMode === "overview") {
       this.overviewViewport.discardPendingRestore();
     }
     const bounds = viewport.getBoundingClientRect();
     const target = card.getBoundingClientRect();
     const left = viewport.scrollLeft + target.left + target.width / 2 - bounds.left - viewport.clientLeft - viewport.clientWidth / 2;
-    if (this.presentationMode === "editor" && !immediate) {
-      this.branchViewport.centerActiveTarget(viewport, left);
-      return;
-    }
     viewport.scrollTo({
       left,
-      top: this.presentationMode === "overview"
-        ? viewport.scrollTop + target.top + target.height / 2 - bounds.top - viewport.clientTop - viewport.clientHeight / 2 : 0,
+      top: viewport.scrollTop + target.top + target.height / 2 - bounds.top - viewport.clientTop - viewport.clientHeight / 2,
       behavior: immediate ? "instant" : "smooth"
     });
   }
@@ -356,9 +355,14 @@ export class ArborView extends FileView {
     if (!this.focusControlsEl?.isConnected) this.focusControlsEl = parent.createDiv({ cls: "arbor-view-focus-controls" });
     const root = this.focusControlsEl;
     const active = this.activeZoom?.isEnabled() && this.presentationMode !== "output";
+    const target = this.getActiveZoomTarget();
+    const before = this.presentationMode === "editor" && this.getBranchOrientation() !== "horizontal"
+      && this.contentEl.classList.contains("is-active-zoom") !== Boolean(active)
+      ? target?.card.getBoundingClientRect() : null;
     this.contentEl.toggleClass("is-active-zoom", Boolean(active));
-    const viewport = this.getActiveZoomTarget()?.viewport;
+    const viewport = target?.viewport;
     if (active && viewport) this.contentEl.setCssProps({ "--arbor-active-viewport-height": `${viewport.clientHeight}px`, "--arbor-active-viewport-width": `${viewport.clientWidth}px` });
+    if (before && target) target.viewport.scrollTop += target.card.getBoundingClientRect().top - before.top;
     const focused = this.overviewFocusRootId !== null && this.presentationMode !== "output";
     const sync = (cls: string, shown: boolean, text: string, icon: string, action: () => void) => {
       let button = root.querySelector<HTMLButtonElement>(`.${cls}`);
@@ -593,8 +597,9 @@ export class ArborView extends FileView {
       prepareTarget: target => {
         this.contentEl.setCssProps({ "--arbor-active-viewport-height": `${target.viewport.clientHeight}px`, "--arbor-active-viewport-width": `${target.viewport.clientWidth}px` });
         if (this.presentationMode === "editor") {
-          target.viewport.scrollTop = 0;
+          if (this.getBranchOrientation() === "horizontal") target.viewport.scrollTop = 0;
           this.alignColumnsToActivePath();
+          if (this.getBranchOrientation() !== "horizontal") this.branchViewport.compensateVerticalReflow(target.card, target.viewport);
         }
       },
       getNaturalSize: target => this.presentationMode === "overview"
@@ -606,10 +611,11 @@ export class ArborView extends FileView {
       getBounds: () => this.getZoomBounds(),
       applyZoom: value => {
         const branchTarget = this.presentationMode === "editor" ? this.getActiveZoomTarget() : null;
+        const vertical = this.getBranchOrientation() !== "horizontal";
         const before = branchTarget?.card.getBoundingClientRect();
         if (branchTarget) {
           this.branchViewport.stopHorizontalScrollMotion(false);
-          this.columnsEl?.setCssProps({ "--arbor-columns-min-width": `${this.columnsEl.scrollWidth}px` });
+          if (!vertical) this.columnsEl?.setCssProps({ "--arbor-columns-min-width": `${this.columnsEl.scrollWidth}px` });
         }
         this.viewZoomOverride = value;
         this.applyCssVars(this.contentEl);
@@ -620,15 +626,21 @@ export class ArborView extends FileView {
           this.alignColumnsToActivePath();
           if (branchTarget && before) {
             const after = branchTarget.card.getBoundingClientRect();
-            // Reflow changes every column's X at once. Keep the selected screen
-            // anchor stable, then let the active camera pan to the midpoint.
+            // Compensate for synchronous reflow before the camera starts its tween.
             branchTarget.viewport.scrollLeft += after.left + after.width / 2 - before.left - before.width / 2;
+            if (vertical) {
+              const center = Math.max(before.height, after.height) <= branchTarget.viewport.clientHeight - 48;
+              branchTarget.viewport.scrollTop += after.top - before.top + (center ? (after.height - before.height) / 2 : 0);
+            }
           }
         }
       },
       center: target => this.centerActiveZoomTarget(target),
       onEnabledChanged: enabled => {
-        if (!enabled) this.stopHorizontalScrollMotion();
+        if (!enabled) {
+          this.branchViewport.clearFitAnchor();
+          this.stopHorizontalScrollMotion();
+        }
         this.syncFocusControls();
       }
     });
@@ -2013,7 +2025,8 @@ export class ArborView extends FileView {
   private getHistoryCameraElements(): { viewport: HTMLElement | null; columns: ArrayLike<HTMLElement> } {
     return this.presentationMode === "overview"
       ? { viewport: this.overview.getElements().viewport, columns: [] }
-      : { viewport: this.columnsViewportEl, columns: this.columnsEl?.querySelectorAll<HTMLElement>(".arbor-card-list") ?? [] };
+      : { viewport: this.columnsViewportEl, columns: this.getBranchOrientation() === "horizontal"
+        ? this.columnsEl?.querySelectorAll<HTMLElement>(".arbor-card-list") ?? [] : [] };
   }
 
   private visitNavigationTarget(id: BranchBlockId | null): void {
@@ -2064,7 +2077,7 @@ export class ArborView extends FileView {
   render(): void {
     if (!this.work.isCurrent(this.work.token())) return;
     this.invalidateRender();
-    this.cancelRenderFrame = this.work.frame(window, () => {
+    this.cancelRenderFrame = this.work.frame(this.contentEl.win, () => {
       this.cancelRenderFrame = null;
       runAsyncAction(this.renderNow(), error => this.reportActionError(error));
     });
@@ -2327,12 +2340,15 @@ export class ArborView extends FileView {
   private bindBranchViewport(viewport: HTMLElement): () => void {
     const clearSelection = (event: MouseEvent) => this.clearBatchSelectionFromBackground(event, true);
     const dragOver = (event: DragEvent) => this.dragDropController.handleViewportDragOver(event);
-    const wheel = (event: WheelEvent) => routeBranchViewportWheel(
-      event, viewport, this.branchRenderer,
-      { getState: () => this.getNavigationState(), getSettings: () => this.getViewSettings(), getMode: () => this.presentationMode, getFilePath: () => this.file?.path ?? "" },
-      { previous: () => this.selectPreviousSiblingBlock(), next: () => this.selectNextSiblingBlock(), selectBlock: (id, options) => this.selectBlock(id, options), updateZoomLevel: (value) => this.zoomController.updateZoomLevel(value) },
-      this.compactLayout
-    );
+    const wheel = (event: WheelEvent) => {
+      if (this.getBranchOrientation() !== "horizontal") this.stopHorizontalScrollMotion(false);
+      routeBranchViewportWheel(
+        event, viewport, this.branchRenderer,
+        { getState: () => this.getNavigationState(), getSettings: () => this.getViewSettings(), getMode: () => this.presentationMode, getFilePath: () => this.file?.path ?? "" },
+        { previous: () => this.selectPreviousSiblingBlock(), next: () => this.selectNextSiblingBlock(), selectBlock: (id, options) => this.selectBlock(id, options), updateZoomLevel: (value) => this.zoomController.updateZoomLevel(value) },
+        this.compactLayout
+      );
+    };
     const keyDown = (event: KeyboardEvent) => this.handleViewportKeyDown(event);
     const pointerDown = (event: PointerEvent) => this.handleViewportPointerDown(event, viewport);
     const pointerMove = (event: PointerEvent) => this.handleViewportPointerMove(event, viewport);
@@ -2890,6 +2906,13 @@ export class ArborView extends FileView {
     }
     if (source === "touch") {
       this.syncViewportEdgeFades();
+      return;
+    }
+    if (this.getBranchOrientation() !== "horizontal") {
+      this.alignColumnsToActivePath();
+      const viewport = this.columnsViewportEl;
+      const card = this.columnsEl?.querySelector<HTMLElement>(".arbor-card.is-active");
+      if (viewport && card) this.scrollCardIntoHorizontalView(card, viewport);
       return;
     }
     if (this.compactLayout) {

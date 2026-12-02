@@ -429,7 +429,7 @@ export class BranchRenderer {
       const editorEl = editor;
       const session = this.port.editor.getSession();
       if (!session) return;
-      this.work.frame(window, () => {
+      this.work.frame(editorEl.win, () => {
         if (this.port.editor.getSession() !== session || !editorEl.isConnected || !session.autofocus) return;
         editorEl.focus({ preventScroll: true });
         editorEl.setSelectionRange(editorEl.value.length, editorEl.value.length);

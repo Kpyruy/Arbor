@@ -3406,6 +3406,7 @@
   overflow: auto;
   touch-action: pan-x pan-y;
   overflow-anchor: none;
+  direction: ltr;
 }
 
 .arbor-view.is-vertical-branch .arbor-columns {
@@ -3424,6 +3425,9 @@
 }
 
 .arbor-view.is-vertical-branch.is-bottom-up-branch .arbor-columns { flex-direction: column-reverse; }
+.arbor-view.is-active-zoom.is-vertical-branch .arbor-columns {
+  padding-block: calc(var(--arbor-active-viewport-height, 0px) / 2);
+}
 .arbor-view.is-vertical-branch .arbor-column { width: max-content; min-width: 0; height: auto; direction: inherit; }
 
 .arbor-view.is-vertical-branch .arbor-card-list {

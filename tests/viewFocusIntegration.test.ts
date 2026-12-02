@@ -39,10 +39,12 @@ describe("View focus controls", () => {
     try {
       const viewport = h.root.querySelector<HTMLElement>(".arbor-columns-viewport")!;
       Object.defineProperties(viewport, { clientWidth: { value: 660 }, scrollWidth: { value: 2400 } });
-      const view = h.view as unknown as { branchViewport: { centerActiveTarget(viewport: HTMLElement, left: number): void };
+      const card = h.card();
+      card.getBoundingClientRect = () => new h.win.DOMRect(780 - viewport.scrollLeft, 0, 300, 120);
+      const view = h.view as unknown as { branchViewport: { centerActiveTarget(card: HTMLElement, viewport: HTMLElement, immediate: boolean): void };
         zoomController: { updateZoomLevel(value: number): void } };
       h.view.buildBlockMenu("first").items.find(i => i.title === "Active zoom")!.action();
-      view.branchViewport.centerActiveTarget(viewport, 600);
+      view.branchViewport.centerActiveTarget(card, viewport, false);
       view.zoomController.updateZoomLevel(1.25);
       for (const [id, cb] of [...frames]) { frames.delete(id); cb(performance.now() + 1000); }
       expect(viewport.scrollLeft).toBe(0);
