@@ -27,9 +27,8 @@ export function createVaultBranchTransfers(app: App, pluginDirectory: string): B
       const file = note(path);
       const modified = file.stat.mtime;
       if (await vault.read(file) !== expected || note(path) !== file || file.stat.mtime !== modified) throw new Error(`"${path}" changed.`);
-      // Vault has no compare-and-trash API; Undo must never use permanent deletion.
-      // eslint-disable-next-line obsidianmd/prefer-file-manager-trash-file -- A recoverable trash operation is part of the transfer safety contract.
-      await vault.trash(file, false);
+      // Undo must stay recoverable even when the user's normal delete action is permanent.
+      await vault.adapter.trashLocal(path);
     }
   }, new TransferJournalStore(vault.adapter, `${pluginDirectory}/branch-transfers`));
 }
