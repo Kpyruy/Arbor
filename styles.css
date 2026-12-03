@@ -2741,9 +2741,50 @@
 
 .arbor-clean-export-group[hidden] { display: none; }
 
+.modal.arbor-branch-transfer-modal { width: min(520px, calc(100vw - 24px)); }
 .arbor-branch-transfer-modal .modal-content { min-width: 0; }
+.arbor-transfer-title { margin: 0; }
+.arbor-transfer-intro, .arbor-transfer-help { color: var(--text-muted); font-size: var(--font-ui-small); }
+.arbor-transfer-intro { margin: 5px 0 16px; }
+.arbor-transfer-fields { display: grid; gap: 12px; }
+.arbor-transfer-field { display: grid; gap: 5px; min-width: 0; }
+.arbor-transfer-field input { width: 100%; }
+.arbor-transfer-folder {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+}
+.arbor-transfer-folder > span[aria-hidden="true"] > svg { display: block; }
+.arbor-transfer-folder-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arbor-branch-transfer-modal .arbor-clean-export-choices { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.arbor-branch-transfer-modal .arbor-clean-export-choices > .arbor-clean-export-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.arbor-branch-transfer-modal .arbor-clean-export-group > strong { grid-column: 1 / -1; }
+.arbor-transfer-option { position: relative; gap: 8px; padding: 8px 10px; font-size: var(--font-ui-small); }
+.arbor-transfer-option > input[type="radio"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.arbor-transfer-radio-mark {
+  box-sizing: border-box;
+  flex: 0 0 16px;
+  height: 16px;
+  border: 1px solid var(--text-muted);
+  border-radius: 50%;
+}
+.arbor-transfer-option > input:checked + .arbor-transfer-radio-mark {
+  border-color: var(--interactive-accent);
+  background: radial-gradient(circle at center, var(--interactive-accent) 3px, transparent 3.5px);
+}
+.arbor-transfer-option > input:focus-visible + .arbor-transfer-radio-mark { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .arbor-clean-export-choice.arbor-transfer-option:hover { border-color: var(--interactive-accent); }
+}
+@media (max-width: 600px), (pointer: coarse) {
+  .arbor-transfer-folder, .arbor-transfer-field input, .arbor-transfer-option { min-height: 44px; }
+}
 
-.arbor-branch-transfer-status:empty { display: none; }
+.arbor-branch-transfer-status:empty, .arbor-branch-transfer-review:empty { display: none; }
 
 .arbor-branch-transfer-status,
 .arbor-branch-transfer-review {
@@ -2788,8 +2829,8 @@
   cursor: pointer;
 }
 
-.arbor-clean-export-choice:hover,
-.arbor-clean-export-choice:focus-within {
+.arbor-clean-export-choice:not(.arbor-transfer-option):hover,
+.arbor-clean-export-choice:not(.arbor-transfer-option):focus-within {
   border-color: var(--interactive-accent);
   background: color-mix(in srgb, var(--interactive-accent) 10%, var(--background-secondary));
 }

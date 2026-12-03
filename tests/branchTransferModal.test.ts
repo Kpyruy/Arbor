@@ -18,9 +18,9 @@ beforeAll(async () => {
       builder.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "host" }));
       builder.onLoad({ filter: /.*/, namespace: "host" }, () => ({ loader: "js", contents: `
         export class Modal {
-          constructor(app) { this.modalEl = app.root.createDiv(); this.contentEl = this.modalEl.createDiv(); }
+          constructor(app) { this.app = app; this.modalEl = app.root.createDiv(); this.contentEl = this.modalEl.createDiv(); }
           open() { this.onOpen(); }
-          close() { this.onClose(); this.modalEl.remove(); }
+          close() { this.onClose?.(); this.modalEl.remove(); }
         }
         export class ButtonComponent {
           constructor(root) { this.buttonEl = root.createEl('button'); }
@@ -29,6 +29,15 @@ beforeAll(async () => {
           setCta() { return this; } setWarning() { return this; }
           onClick(action) { this.buttonEl.addEventListener('click', action); return this; }
         }
+        export class FuzzySuggestModal extends Modal {
+          setPlaceholder() {}
+          onOpen() { for (const item of this.getItems()) {
+            this.contentEl.createEl('button', { text: this.getItemText(item) }).addEventListener('click', event => {
+              this.close(); this.onChooseItem(item, event);
+            });
+          } }
+        }
+        export function setIcon() {}
       ` }));
     } }]
   });
@@ -68,9 +77,11 @@ function harness(overrides: {
   const execute = vi.fn(overrides.execute ?? (async () => undefined));
   const prepare = vi.fn(overrides.preview ?? (async () => preview));
   const root = win.document.body;
-  const modal = new Modal({ root } as unknown as App, {
-    defaultName: "Branch", defaultFolder: "Notes", blockCount: 3, preview: prepare, execute
-  });
+  const options = {
+    defaultName: "Branch", defaultFolder: "Notes", blockCount: 3, preview: prepare, execute,
+    folders: () => ["Notes", "Projects/Arbor"]
+  };
+  const modal = new Modal({ root } as unknown as App, options);
   modal.open();
   return {
     root, modal, execute, prepare,
@@ -123,6 +134,25 @@ describe("BranchTransferModal", () => {
     expect(qa.root.querySelector<HTMLElement>('[aria-label="Markdown layout"]')!.hidden).toBe(true);
   });
 
+  it("chooses an existing folder or the vault root and invalidates the old review", async () => {
+    const qa = harness();
+    qa.click("Review transfer");
+    await settle();
+    const old = Array.from(qa.root.querySelectorAll("button")).find(button => button.textContent === "Copy branch")!;
+    qa.root.querySelector<HTMLButtonElement>('[aria-label="Choose folder: Notes"]')!.click();
+    qa.click("Projects/Arbor");
+    old.click();
+    expect(qa.execute).not.toHaveBeenCalled();
+    qa.click("Review transfer");
+    await settle();
+    expect(qa.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ folderPath: "Projects/Arbor" }));
+    qa.root.querySelector<HTMLButtonElement>('[aria-label="Choose folder: Projects/Arbor"]')!.click();
+    qa.click("Vault root");
+    qa.click("Review transfer");
+    await settle();
+    expect(qa.prepare).toHaveBeenLastCalledWith(expect.objectContaining({ folderPath: "" }));
+  });
+
   it("keeps hidden option groups out of layout and wraps long reference previews", () => {
     const qa = harness();
     expect(qa.root.querySelector(".arbor-branch-transfer-modal .arbor-branch-transfer-review")).not.toBeNull();
@@ -148,7 +178,7 @@ describe("BranchTransferModal", () => {
     const qa = harness();
     qa.click("Review transfer");
     await settle();
-    const oldButton = qa.root.querySelectorAll("button")[0];
+    const oldButton = Array.from(qa.root.querySelectorAll("button")).find(button => button.textContent === "Copy branch")!;
     expect(oldButton.textContent).toBe("Copy branch");
     qa.name("Changed");
     oldButton.click();

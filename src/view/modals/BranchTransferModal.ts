@@ -1,4 +1,4 @@
-import { ButtonComponent, Modal, type App } from "obsidian";
+import { ButtonComponent, FuzzySuggestModal, Modal, setIcon, type App } from "obsidian";
 import { TransferDestinationExistsError } from "../../storage/BranchTransferCoordinator";
 
 export interface BranchTransferChoice {
@@ -20,8 +20,22 @@ interface BranchTransferModalOptions {
   defaultName: string;
   defaultFolder: string;
   blockCount: number;
+  folders(): string[];
   preview(choice: BranchTransferChoice): Promise<BranchTransferPreview>;
   execute(choice: BranchTransferChoice, preview: BranchTransferPreview, confirmLinks: boolean): Promise<void>;
+}
+
+const folderLabel = (path: string) => path || "Vault root";
+
+class TransferFolderPicker extends FuzzySuggestModal<string> {
+  constructor(app: App, private readonly paths: string[], private readonly choose: (path: string) => void) {
+    super(app);
+    this.setPlaceholder("Search vault folders…");
+  }
+
+  getItems(): string[] { return this.paths; }
+  getItemText(path: string): string { return folderLabel(path); }
+  onChooseItem(path: string): void { this.choose(path); }
 }
 
 export class BranchTransferModal extends Modal {
@@ -33,6 +47,7 @@ export class BranchTransferModal extends Modal {
   private reviewEl!: HTMLElement;
   private statusEl!: HTMLElement;
   private previewButton!: ButtonComponent;
+  private folderButton!: HTMLButtonElement;
 
   constructor(app: App, private readonly options: BranchTransferModalOptions) {
     super(app);
@@ -46,10 +61,10 @@ export class BranchTransferModal extends Modal {
     this.modalEl.addClass("arbor-export-modal");
     this.modalEl.addClass("arbor-branch-transfer-modal");
     this.contentEl.empty();
-    this.contentEl.createEl("h3", { text: "Transfer branch to a new note" });
-    this.contentEl.createEl("p", { text: `${this.options.blockCount} blocks · Only this branch is included, without source YAML or prefix. Attachments stay in place.` });
-    this.addText("Note name", "name");
-    this.addText("Folder", "folderPath");
+    this.contentEl.createEl("h3", { cls: "arbor-transfer-title", text: "Transfer branch" });
+    const count = this.options.blockCount;
+    this.contentEl.createEl("p", { cls: "arbor-transfer-intro", text: `${count} ${count === 1 ? "card" : "cards"} in a new note. Attachments stay in place.` });
+    this.addDestination();
     const choicesEl = this.contentEl.createDiv({ cls: "arbor-clean-export-choices" });
     this.addChoices(choicesEl, "Operation", "operation", [["copy", "Copy"], ["move", "Move"]]);
     this.addChoices(choicesEl, "Format", "format", [["arbor", "Arbor"], ["markdown", "Markdown"]]);
@@ -71,15 +86,38 @@ export class BranchTransferModal extends Modal {
     this.contentEl.empty();
   }
 
-  private addText(label: string, key: "name" | "folderPath"): void {
-    const row = this.contentEl.createEl("label", { cls: "arbor-clean-export-group" });
-    row.createSpan({ text: label });
-    const input = row.createEl("input", { attr: { type: "text", "aria-label": label } });
-    input.value = this.choice[key];
+  private addDestination(): void {
+    const fields = this.contentEl.createDiv({ cls: "arbor-transfer-fields" });
+    const row = fields.createEl("label", { cls: "arbor-transfer-field" });
+    row.createSpan({ text: "Note name" });
+    const input = row.createEl("input", { attr: { type: "text", "aria-label": "Note name", placeholder: "Name for the new note" } });
+    input.value = this.choice.name;
     input.addEventListener("input", () => {
-      this.choice = { ...this.choice, [key]: input.value };
+      this.choice = { ...this.choice, name: input.value };
       this.invalidate();
     });
+
+    const folder = fields.createDiv({ cls: "arbor-transfer-field" });
+    folder.createSpan({ text: "Destination folder" });
+    this.folderButton = folder.createEl("button", { cls: "arbor-transfer-folder", attr: { type: "button", "aria-haspopup": "dialog" } });
+    const icon = this.folderButton.createSpan({ attr: { "aria-hidden": "true" } });
+    setIcon(icon, "folder-open");
+    const path = this.folderButton.createSpan({ cls: "arbor-transfer-folder-path" });
+    const sync = () => {
+      path.textContent = folderLabel(this.choice.folderPath);
+      this.folderButton.setAttribute("aria-label", `Choose folder: ${path.textContent}`);
+    };
+    sync();
+    this.folderButton.addEventListener("click", () => {
+      if (this.closed || this.submitted) return;
+      new TransferFolderPicker(this.app, ["", ...this.options.folders()], next => {
+        if (this.closed || this.choice.folderPath === next) return;
+        this.choice = { ...this.choice, folderPath: next };
+        sync();
+        this.invalidate();
+      }).open();
+    });
+    folder.createSpan({ cls: "arbor-transfer-help", text: "Search for an existing vault folder, or choose Vault root." });
   }
 
   private addChoices<K extends "operation" | "format" | "layout">(
@@ -88,7 +126,7 @@ export class BranchTransferModal extends Modal {
     const group = parent.createDiv({ cls: "arbor-clean-export-group", attr: { role: "group", "aria-label": label } });
     group.createEl("strong", { text: label });
     for (const [value, text] of values) {
-      const row = group.createEl("label", { cls: "arbor-clean-export-choice" });
+      const row = group.createEl("label", { cls: "arbor-clean-export-choice arbor-transfer-option" });
       const input = row.createEl("input", { attr: { type: "radio", name: `arbor-transfer-${key}`, value } });
       input.checked = this.choice[key] === value;
       input.addEventListener("change", () => {
@@ -96,6 +134,7 @@ export class BranchTransferModal extends Modal {
         this.choice = { ...this.choice, [key]: value };
         this.invalidate();
       });
+      row.createSpan({ cls: "arbor-transfer-radio-mark", attr: { "aria-hidden": "true" } });
       row.createSpan({ text });
     }
     return group;
@@ -105,7 +144,7 @@ export class BranchTransferModal extends Modal {
     this.revision++;
     this.previewing = false;
     this.reviewEl.empty();
-    this.statusEl.textContent = "Review the updated choices before transferring.";
+    if (this.statusEl.textContent) this.statusEl.textContent = "Review the updated choices before transferring.";
     this.previewButton.setDisabled(this.submitted);
   }
 
@@ -169,6 +208,7 @@ export class BranchTransferModal extends Modal {
       this.submitted = true;
       this.revision++;
       this.previewButton.setDisabled(true);
+      this.folderButton.disabled = true;
       this.contentEl.querySelectorAll("input").forEach(input => { input.disabled = true; });
       action.setDisabled(true);
       this.statusEl.textContent = "Transferring branch…";
@@ -179,6 +219,7 @@ export class BranchTransferModal extends Modal {
         if (!this.closed) {
           if (error instanceof TransferDestinationExistsError) {
             this.submitted = false;
+            this.folderButton.disabled = false;
             this.contentEl.querySelectorAll("input").forEach(input => { input.disabled = false; });
             this.previewButton.setDisabled(false);
           }

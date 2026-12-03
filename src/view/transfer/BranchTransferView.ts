@@ -25,6 +25,8 @@ export function openBranchTransfer(app: App, documents: DocumentController, root
     defaultName: extractSnippet(root.content, 60).replace(/[\\/:*?"<>|#[\]^]/g, " ").trim() || "Branch",
     defaultFolder: sourcePath.slice(0, Math.max(0, sourcePath.lastIndexOf("/"))),
     blockCount: getSelectedSubtreeIds(initial.metadata, [rootId]).size,
+    folders: () => app.vault.getAllLoadedFiles().filter((file): file is TFolder => file instanceof TFolder && !file.isRoot())
+      .map(folder => folder.path).sort((a, b) => a.localeCompare(b)),
     preview: async choice => {
       prepared = null;
       assertCurrent();
