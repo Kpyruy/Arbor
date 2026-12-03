@@ -5,6 +5,7 @@ export interface CardLinkPort {
   paneForEvent(event: MouseEvent): PaneType | boolean;
   openInternal(linktext: string, sourcePath: string, pane: PaneType | boolean): Promise<void>;
   selectLocalBlock(blockId: string): boolean;
+  getBookNote?(): unknown;
   reportOpenError(error: unknown): void;
 }
 
@@ -27,7 +28,11 @@ export class CardLinkController {
     if (event.defaultPrevented) return true;
     if (anchor.closest(".internal-embed")) return true;
     if (!anchor.classList.contains("internal-link")) {
-      this.handleLocalBlockLink(event, anchor);
+      const href = anchor.getAttribute("href");
+      if (event.type === "click" && event.button === 0 && href) {
+        if (href.startsWith("obsidian://book-note?")) this.handleBookNoteLink(event, href);
+        else if (href.startsWith("obsidian://arbor?")) this.handleLocalBlockLink(event, href);
+      }
       return true;
     }
     const primary = event.type === "click" && event.button === 0;
@@ -53,10 +58,32 @@ export class CardLinkController {
     return true;
   }
 
-  private handleLocalBlockLink(event: MouseEvent, anchor: HTMLAnchorElement): void {
-    if (event.type !== "click" || event.button !== 0) return;
-    const href = anchor.getAttribute("href");
-    if (!href?.startsWith("obsidian://arbor?")) return;
+  private handleBookNoteLink(event: MouseEvent, href: string): void {
+    try {
+      if (this.port.paneForEvent(event) !== false) return;
+      const url = new URL(href);
+      const file = url.searchParams.get("file");
+      const id = url.searchParams.get("id");
+      let params = 0;
+      url.searchParams.forEach(() => { params++; });
+      if (url.hash || params !== 2 || !file?.trim() || !id?.trim() || file.includes("\\") || file.includes("\0")
+        || file.split("/").some(part => !part || part === "." || part === "..")) return;
+      const plugin = this.port.getBookNote?.();
+      const links = typeof plugin === "object" && plugin !== null && "annotationLinks" in plugin ? plugin.annotationLinks : null;
+      if (typeof links !== "object" || links === null || !("open" in links) || typeof links.open !== "function") return;
+      event.preventDefault();
+      event.stopPropagation();
+      // shortcut: Book Note exposes no public annotation API; replace this guarded bridge when it does.
+      if (event.detail <= 1) {
+        const service = links as { open(params: { file: string; id: string }): unknown };
+        void Promise.resolve(service.open({ file, id })).catch((error: unknown) => this.reportError(error));
+      }
+    } catch (error) {
+      this.reportError(error);
+    }
+  }
+
+  private handleLocalBlockLink(event: MouseEvent, href: string): void {
     let url: URL;
     try {
       url = new URL(href);

@@ -535,6 +535,7 @@ export class ArborView extends FileView {
       paneForEvent: (event) => Keymap.isModEvent(event),
       openInternal: (linktext, sourcePath, pane) => this.headingLinks.open(linktext, sourcePath, pane),
       selectLocalBlock: selectLinkTarget,
+      getBookNote: () => this.getLoadedPlugin("book-note"),
       reportOpenError: () => { new Notice("Could not open this link."); }
     });
     this.navigationController = new NavigationController({
@@ -2138,10 +2139,13 @@ export class ArborView extends FileView {
     this.cancelRenderFrame = null;
   }
 
+  private getLoadedPlugin(id: string): unknown {
+    return (this.app as App & { plugins?: { plugins?: Record<string, unknown> } }).plugins?.plugins?.[id];
+  }
+
   private getLocalHeadingProvider(path: string): HeadingProviderSnapshot | null {
     if (this.headingSnapshotCache?.path === path) return this.headingSnapshotCache.snapshot;
-    const plugins = (this.app as App & { plugins?: { plugins?: Record<string, unknown> } }).plugins?.plugins;
-    const loaded = plugins?.["heading-linker"];
+    const loaded = this.getLoadedPlugin("heading-linker");
     const file = loaded ? this.app.vault.getAbstractFileByPath(path) : null;
     const frontmatter = file instanceof TFile ? this.app.metadataCache.getFileCache(file)?.frontmatter : undefined;
     const snapshot = readHeadingLinker(loaded, path, frontmatter);
