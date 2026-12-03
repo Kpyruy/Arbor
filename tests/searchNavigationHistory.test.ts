@@ -3,6 +3,30 @@ import { ingestionHarness, loadIngestionView } from "./helpers/ingestionHarness"
 
 beforeAll(loadIngestionView);
 
+it("only shows mobile history controls when there is a jump to undo or revisit", async () => {
+  const test = await ingestionHarness("editor", "horizontal", true);
+  const history = test.root.querySelector<HTMLElement>(".arbor-navigation-history")!;
+  const back = history.querySelector<HTMLButtonElement>('[data-history-direction="back"]')!;
+  try {
+    await test.view.renderNow();
+    expect(history.hidden).toBe(true);
+    test.root.querySelector<HTMLButtonElement>('[aria-label="Child block"]')!.click();
+    await test.settle();
+    expect(history.hidden).toBe(true);
+    const anchor = test.card("leaf").querySelector("a")!;
+    anchor.classList.remove("internal-link");
+    anchor.setAttribute("href", "obsidian://arbor?file=Receiver.md&block=root");
+    anchor.click();
+    await test.settle();
+    expect(history.hidden).toBe(false);
+    expect(back.disabled).toBe(false);
+    back.click();
+    await test.settle();
+    expect(test.view.documentController.getState()?.selectedBlockId).toBe("leaf");
+    expect(history.hidden).toBe(false);
+  } finally { await test.view.onClose(); }
+});
+
 it.each(["editor", "overview"] as const)("returns to the pre-search card and camera in %s without writing the note", async mode => {
   const test = await ingestionHarness(mode);
   test.win.matchMedia = () => ({ matches: true }) as MediaQueryList;

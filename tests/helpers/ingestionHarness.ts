@@ -51,13 +51,14 @@ let loaded: {
   ArborPlugin: new () => { registerCommands(): void; refreshBranchOrientations(): void; commands: TestCommand[]; app: unknown };
   TFile: new (path: string) => NonNullable<ArborView["file"]>;
   Menu: { shown: { items: TestMenuItem[] } | null };
+  Platform: { isMobile: boolean };
   ArborSettingTab: new (app: unknown, plugin: unknown) => { setControlValue(key: string, value: unknown): Promise<void> };
 };
 
 export async function loadIngestionView(): Promise<void> {
   const bundled = await build({
     absWorkingDir: process.cwd(),
-    stdin: { contents: 'export { ArborView } from "./src/view/ArborView"; export { default as ArborPlugin } from "./src/main"; export { ArborSettingTab } from "./src/settings"; export { Menu, TFile } from "obsidian";', loader: "ts", resolveDir: process.cwd() },
+    stdin: { contents: 'export { ArborView } from "./src/view/ArborView"; export { default as ArborPlugin } from "./src/main"; export { ArborSettingTab } from "./src/settings"; export { Menu, Platform, TFile } from "obsidian";', loader: "ts", resolveDir: process.cwd() },
     bundle: true, format: "esm", platform: "node", write: false,
     plugins: [{
       name: "ingestion-host",
@@ -170,7 +171,8 @@ function installElementHelpers(win: Window & typeof globalThis): void {
   Object.assign(win.HTMLElement.prototype, { scrollIntoView() {}, scrollTo() {}, scrollBy() {} });
 }
 
-export async function ingestionHarness(mode: "editor" | "overview" = "editor", orientation: ArborOverviewOrientation = "horizontal") {
+export async function ingestionHarness(mode: "editor" | "overview" = "editor", orientation: ArborOverviewOrientation = "horizontal", isMobile = false) {
+  loaded.Platform.isMobile = isMobile;
   const win = new domModule.Window();
   installElementHelpers(win);
   for (const key of ["window", "document", "HTMLElement", "HTMLTextAreaElement", "Element", "Node", "Event", "MouseEvent", "ResizeObserver", "navigator"] as const) {

@@ -519,11 +519,14 @@ export class ViewShell {
   syncNavigationHistory(): void {
     const history = this.elements.frameEl?.querySelector<HTMLElement>(".arbor-navigation-history");
     if (!history) return;
-    history.hidden = !Platform.isMobile || this.port.read.getMode() === "output";
+    let available = false;
     for (const direction of ["back", "forward"] as const) {
       const button = history.querySelector<HTMLButtonElement>(`[data-history-direction="${direction}"]`);
-      if (button) button.disabled = !this.port.history?.canGo(direction);
+      const canGo = this.port.history?.canGo(direction) ?? false;
+      if (button) button.disabled = !canGo;
+      available ||= canGo;
     }
+    history.hidden = !available || !Platform.isMobile || this.port.read.getMode() === "output";
   }
 
   private emptyElements(): ShellElements {
