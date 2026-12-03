@@ -3465,19 +3465,23 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: flex-start;
   box-sizing: border-box;
   width: var(--arbor-vertical-scene-width, max-content);
   min-width: 100%;
   min-height: 100%;
   height: auto;
   margin: 0;
-  padding: 18px 0;
+  padding: 56px 0 18px;
   gap: calc(var(--bw-column-gap) * var(--bw-zoom));
 }
 
-.arbor-view.is-vertical-branch.is-bottom-up-branch .arbor-columns { flex-direction: column-reverse; }
-.arbor-view.is-active-zoom.is-vertical-branch .arbor-columns {
+.arbor-view.is-vertical-branch.is-bottom-up-branch .arbor-columns {
+  flex-direction: column-reverse;
+  padding-block: 18px 32px;
+}
+.arbor-view.is-vertical-branch.is-active-zoom .arbor-columns {
+  justify-content: center;
   padding-block: calc(var(--arbor-active-viewport-height, 0px) / 2);
 }
 .arbor-view.is-vertical-branch .arbor-column { width: max-content; min-width: 0; height: auto; direction: inherit; }

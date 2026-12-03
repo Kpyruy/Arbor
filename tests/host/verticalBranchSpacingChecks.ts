@@ -13,9 +13,10 @@ export function checkVerticalBranchSpacing(root: HTMLElement): { direction: stri
       root.className = "arbor-view is-vertical-branch is-content-height";
       root.classList.toggle("is-compact", width === 360);
       root.classList.toggle("is-bottom-up-branch", bottomUp);
-      root.setAttribute("style", `width:${width}px;--bw-zoom:1;--bw-content-zoom:1;--bw-card-width:280px;--bw-card-min-height:120px;--bw-card-gap:12px;--bw-column-gap:20px;--arbor-card-preview-max-height:260px`);
+      root.setAttribute("style", `width:${width}px;height:600px;--bw-zoom:1;--bw-content-zoom:1;--bw-card-width:280px;--bw-card-min-height:120px;--bw-card-gap:12px;--bw-column-gap:20px;--arbor-card-preview-max-height:260px`);
       root.replaceChildren();
-      const scene = div(div(root, "arbor-columns-viewport"), "arbor-columns");
+      const viewport = div(root, "arbor-columns-viewport");
+      const scene = div(viewport, "arbor-columns");
       const row = () => div(div(scene, "arbor-column"), "arbor-card-list");
       const parents = row();
       const parent = div(parents, "arbor-card is-active");
@@ -29,6 +30,11 @@ export function checkVerticalBranchSpacing(root: HTMLElement): { direction: stri
       const a = parent.getBoundingClientRect(), b = child.getBoundingClientRect();
       const gap = bottomUp ? a.top - b.bottom : b.top - a.bottom;
       if (Math.abs(gap - 20) > 1) throw Error(`${direction} / ${width}: expected 20px parent-child gap, got ${gap}px`);
+      const bounds = viewport.getBoundingClientRect();
+      const visibleBottom = bounds.top + viewport.clientHeight;
+      const rootInset = bottomUp ? visibleBottom - a.bottom : a.top - bounds.top;
+      const expectedInset = bottomUp ? 32 : 56;
+      if (Math.abs(rootInset - expectedInset) > 1) throw Error(`${direction} / ${width}: root inset is ${rootInset}px, expected ${expectedInset}px`);
       if (preview.clientHeight <= 0 || preview.scrollHeight <= preview.clientHeight) throw Error("Expected readable, compact preview of the long sibling");
 
       parent.classList.replace("is-active", "is-muted");
