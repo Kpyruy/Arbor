@@ -81,7 +81,7 @@ export class BranchTemplatesModal extends Modal {
         const label = locations.createEl("label", { cls: "arbor-template-toggle" });
         const input = label.createEl("input", { attr: { type: "radio", name: "arbor-template-location", value: entry.id } });
         input.checked = index === 0;
-        label.createEl("span", { text: entry.label });
+        label.createSpan({ text: entry.label });
         return { input, id: entry.id };
       });
       for (const warning of this.options.warnings(current)) root.createEl("p", { text: warning, cls: "arbor-template-warning" });
@@ -183,7 +183,7 @@ export class TemplateNameModal extends Modal {
       const choice = root.createEl("label", { cls: "arbor-template-toggle" });
       const checkbox = choice.createEl("input", { attr: { type: "checkbox" } });
       checkbox.checked = this.includeText;
-      choice.createEl("span", { text: "Include card text and links" });
+      choice.createSpan({ text: "Include card text and links" });
       const preview = root.createDiv();
       const update = () => {
         this.includeText = checkbox.checked;

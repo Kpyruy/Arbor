@@ -45,6 +45,7 @@ async function harness() {
       return el;
     },
     createDiv(this: HTMLElement, options: object) { return this.createEl("div", options); },
+    createSpan(this: HTMLElement, options: object) { return this.createEl("span", options); },
     addClass(this: HTMLElement, cls: string) { this.classList.add(cls); },
     empty(this: HTMLElement) { this.replaceChildren(); }
   });
