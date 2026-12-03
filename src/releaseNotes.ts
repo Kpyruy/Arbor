@@ -10,6 +10,20 @@ export interface ArborReleaseNote {
 
 export const ARBOR_RELEASE_NOTES: readonly ArborReleaseNote[] = [
   {
+    version: "0.4.0",
+    title: "Save, reuse, and move branches",
+    changes: [
+      "Save a branch as a template, explore its interactive preview, and insert a fresh copy into a note.",
+      "Move or copy a branch to a new Arbor or Markdown note with folder search and a review before writing.",
+      "Write in a vertical Branch Editor that grows up or down independently of Tree Overview.",
+      "Select and act on multiple branches, revisit explicit jumps, and keep nesting in clean Markdown exports."
+    ],
+    action: {
+      label: "Open Arbor settings",
+      id: "open-settings"
+    }
+  },
+  {
     version: "0.3.2",
     title: "Smoother reading, steadier touch",
     changes: [
