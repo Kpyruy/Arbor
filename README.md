@@ -2,7 +2,7 @@
 
 Think in branches. Keep one note.
 
-Arbor is a writing-first branching editor for Obsidian. Build a note as small Markdown blocks in a horizontal Branch Editor or a horizontal/vertical Tree Overview, while keeping the note itself as a normal `.md` file.
+Arbor is a writing-first branching editor for Obsidian. Build a note as small Markdown blocks in Branch Editor, or see the whole tree in Tree Overview. Both views support horizontal and vertical layouts, and the note stays a normal `.md` file.
 
 No separate canvas file. No sidecar database.
 
@@ -37,19 +37,21 @@ Arbor is not a canvas, mind map, or whiteboard. It is still note editing, just w
 
 ## Core Features
 
-- Horizontal branching editor for one Markdown note, with left-to-right or right-to-left layout
+- Horizontal or vertical Branch Editor, with independent per-note layouts for Branch Editor and Tree Overview
 - Stable block tree with inline editing
 - Normal readable Markdown body as the source document
 - Visible block markers plus a readable in-note structure footer, with optional evidence for locating card text
 - Selected block panel with focused preview and inline editing
-- Context-aware dimming so the active branch stays readable
-- Drag-and-drop reorder and reparent
+- Context-aware dimming with separate visibility controls for the active card's sibling group and surrounding groups
+- Drag-and-drop reorder and reparent with visible drop targets
+- Multi-select, batch actions and back/forward navigation between explicit jumps
+- Move or copy a branch to a new note, or reuse it as a template
 - Keyboard-first navigation and structure editing
 - Block search with selectable results, highlighted snippets and paths; use arrows and Enter or click to reveal a card
 - Zoom, breadcrumbs, view menu, and context menus
 - Whole-tree Overview with connected Markdown cards and horizontal, upward, or downward layouts saved per note
 - Tree Overview export as a PNG or one-page PDF
-- Touch-first phone editor with a focused sibling column and 44 px action controls
+- Touch-first phone editor with a focused sibling group and 44 px action controls
 - One-finger Tree Overview pan and two-finger pinch zoom
 - Automatic and custom palettes through Theme Studio
 - Individual card colors and inherited branch colors
@@ -105,6 +107,8 @@ Use this alternative if you prefer to install the plugin files yourself.
 
 For updates, use **Check for updates** in Community Plugins. For a manual update, replace only those three files and restart Obsidian; keep `data.json` to preserve your settings. See the [latest release](https://github.com/Kpyruy/Arbor/releases/latest) for changes and any update-specific instructions.
 
+This README follows the default branch. For the features in your installed build, see the notes for its release.
+
 ## Quick Start
 
 1. Open any Markdown note.
@@ -113,15 +117,17 @@ For updates, use **Check for updates** in Community Plugins. For a manual update
 4. Press `Enter` on a selected card to edit it on desktop, or double-tap it on mobile.
 5. Use `Ctrl/Cmd + Arrow` to grow the structure.
 6. Use the right-click menu or the mobile block-actions menu to duplicate, delete, or continue a branch.
-7. Turn on `Selected block panel` from the Arbor menu if you want a focused preview/editor panel.
+7. On desktop, turn on `Selected block panel` from the Arbor menu if you want a focused preview/editor panel.
 
 Rendered links in Branch Editor and Tree Overview are clickable: internal links open their note, heading, block, or PDF destination. Ctrl/Cmd-click or middle-click opens a new tab. A link click stays separate from card selection and editing; double-click the card's ordinary text to edit it.
+
+When Book Note is enabled, compatible annotation links such as **Back to source** can reopen the annotated EPUB from an Arbor card.
 
 When [Heading Linker](https://github.com/max-fluff/obsidian-heading-linker) is enabled, Arbor can also turn indexed terms and aliases into links to headings in other cards of the **same note**. Include that note in Heading Linker's glossary sources and highlighting scope, and enable Reading highlighting. Arbor preserves your Markdown, skips headings, code, math and existing links, and leaves ambiguous local targets unlinked. An ordinary click reveals the target card in the current view; Ctrl/Cmd-click and middle-click retain Obsidian's normal new-pane behavior.
 
 ### Bring content into a card
 
-In Branch Editor (left-to-right or right-to-left) and Tree Overview, drop supported text or a source link onto a card to append it after a blank line. When editing a card, drop or paste at the textarea caret; selected text is replaced. The edit remains a draft until you use the normal save action. Arbor copies the provided content without cutting or editing the original source. Generated source links are retained with imported Markdown; plain text does not gain a citation automatically.
+In Branch Editor and Tree Overview, drop supported text or a source link onto a card to append it after a blank line. When editing a card, drop or paste at the textarea caret; selected text is replaced. The edit remains a draft until you use the normal save action. Arbor copies the provided content without cutting or editing the original source. Generated source links are retained with imported Markdown; plain text does not gain a citation automatically.
 
 Use **Paste content into card** from a card's actions menu (including the mobile block-actions menu), or run **Paste content into card** from the Command Palette for the currently selected Arbor card. It has no default hotkey. Output Preview and empty background are not targets. If clipboard access is denied, Arbor opens the original card editor so you can use the system Paste command; the current draft is kept.
 
@@ -131,9 +137,16 @@ You can also drop an image file onto a rendered card or either new-block target.
 
 Raw binary payloads, HTML-only content, and full Arbor documents are not imported as card text. Supported Obsidian file/link drags can insert a reference; images keep their existing editor attachment path. For cross-folder references, use a reader-generated link or copy a Markdown link; ambiguous raw relative links are not guaranteed to resolve. If a failed import leaves incoming content available, Retry and Copy are view-local for the current view session, not disk or crash recovery. Copy it before reloading if you need to preserve it. Native text Undo depends on the host's edit-history support.
 
+### Work with branches
+
+- Use **Select blocks** from the view menu (or Ctrl/Cmd-click cards on desktop) to move, duplicate, or delete several branches together, or change their inclusion in a custom Output Profile.
+- Use **Transfer branch to a new note…** from a card's menu to **Copy** or **Move** the branch into an Arbor note or plain Markdown. Markdown offers **Flat** and **Nested outline**. A move leaves a link card in the source; updates to links in other notes require your confirmation.
+- Use **Save branch as template…** on a card, then **Insert from template…** to preview and reuse it. **Branch templates…** in the view menu opens the library.
+- Search results, breadcrumb clicks and links to cards record jumps within the note; ordinary arrow navigation does not. Use `Alt + ←` / `Alt + →` on desktop or the history buttons on mobile when a jump is available.
+
 ## Mobile controls
 
-On a phone, Arbor keeps the selected block's sibling column on screen and puts navigation in a bottom action bar. Tap a card to select it; double-tap a card or use **Edit** to edit it. **Save** and **Cancel** are always visible while editing. Plain `Enter` makes a new line, while `Ctrl/Cmd + Enter` on a hardware keyboard saves. Pinch with two fingers in the branch editor to adjust card and text density without leaving the active sibling column.
+On a phone, Arbor puts navigation in a bottom action bar. Tap a card to select it; double-tap a card or use **Edit block** to edit it. Use **Save** or **Cancel** in the action bar. When the keyboard leaves little room, Arbor gives the text field more space and keeps the editing controls available. Plain `Enter` makes a new line, while `Ctrl/Cmd + Enter` on a hardware keyboard saves. Pinch with two fingers in Branch Editor to adjust card and text density.
 
 In Tree Overview, drag with one finger to pan and pinch with two fingers to zoom. A drag never opens a card editor. Use **Return to branch editor** in the view menu to switch back.
 
@@ -181,7 +194,7 @@ These work inside Arbor itself. They are not command-palette bindings.
 
 Notes:
 
-- The tables describe horizontal `Left to right` layout. In horizontal `Right to left`, horizontal arrows and Ctrl/Cmd + horizontal-arrow creation mirror visually: `ArrowLeft` selects a child and `ArrowRight` selects the parent. Vertical Tree Overview uses the mappings below.
+- The tables describe horizontal `Left to right` layout. In horizontal `Right to left`, horizontal arrows and Ctrl/Cmd + horizontal-arrow creation mirror visually: `ArrowLeft` selects a child and `ArrowRight` selects the parent. Both vertical views use the mappings below.
 - The parent-direction creation shortcut is intentionally conservative and does nothing when the selected block is already at the root level.
 - Arbor uses `event.code` for view-level shortcuts where needed, so layout-dependent bindings like search remain stable across keyboard layouts.
 - `Delete subtree` shows a confirmation modal. Normal `Delete block` does not.
@@ -200,22 +213,22 @@ Manual zoom stops automatic fitting at your chosen scale. Click **Stop zoom** or
 | `Ctrl/Cmd + Z` | Undo the last Arbor structural/content change |
 | `Ctrl/Cmd + Shift + Z` | Redo the last undone Arbor change |
 | `Ctrl/Cmd + Mouse wheel` | Zoom the scene if zoom is enabled in settings |
-| Mouse wheel over a branch column | Move through sibling blocks in Limited height; scroll the column naturally in Fit content |
+| Mouse wheel over a branch group | Navigate siblings in a vertical row or a horizontal Limited height column; scroll naturally in a horizontal Fit content column |
 | Click zoom indicator | Stop active zoom and reset to `100%` |
 
 ### Tree overview
 
-Use **Tree overview** from the view menu or Command Palette to see every block in one connected map. Drag empty space to pan; Ctrl/Cmd + mouse wheel changes zoom. Cards render normal Obsidian Markdown and grow to fit their content. Select a card, then press `Enter` or double-click it to edit directly in place; Arbor smoothly reveals the editor when it is outside the viewport. Export the whole map as a PNG or one-page PDF from the overview menu. Overview always shows collapsed descendants.
+Choose **Tree overview** from the view menu or **Open tree overview** from the Command Palette to see every block in one connected map. Drag empty space to pan; Ctrl/Cmd + mouse wheel changes zoom. Cards render normal Obsidian Markdown and grow to fit their content. Select a card, then press `Enter` or double-click it to edit directly in place; Arbor smoothly reveals the editor when it is outside the viewport. Export the map as a PNG or one-page PDF from the overview menu. Overview shows collapsed descendants.
 
-In either view, drag a card onto the center of another card to make it a child, or onto a marked edge to insert it beside that card. The whole branch moves together. Use **Move to…** in the card menu to choose a parent without dragging.
+On desktop, drag a card onto the center of another card to make it a child, or onto a marked edge to insert it beside that card. The whole branch moves together. In either view, use **Move to…** in the card menu to choose a parent without dragging.
 
-Set **Tree overview layout** in Arbor settings to **Horizontal** (the default), **Vertical — root at bottom** (children grow upward), or **Vertical — root at top** (children grow downward). The same choices in the view menu save the layout for the current note. Notes without their own choice follow the plugin setting.
+Set **Branch editor layout** and **Tree overview layout** independently in Arbor settings. Each offers **Horizontal** (the default), **Vertical — root at bottom** (children grow upward), and **Vertical — root at top** (children grow downward). In vertical Branch Editor, siblings share a row. The same choices in the view menu save the current view's layout for this note; **Use default** clears only that override.
 
 In either **Branch Editor** or **Tree Overview**, choose **Focus on branch** from a card's menu to show only that card and its descendants, with the card as the visual root. Your current view stays open and the focus carries across view switches. Click **Stop focus** beneath the profile/view controls to return. This temporary view does not change parent links, Output Profiles or exports; image/PDF and clean Markdown exports still use the full tree. Search or a link to a block outside the focused branch returns to the full tree automatically.
 
-The note's layout is stored in its hidden Arbor metadata, so it survives closing the tab, restarting Obsidian, renaming the note and syncing it to another device. It applies to every tab showing that note, independently of other notes and Output Profiles. Changing orientation preserves the Markdown body, an active editor draft and content undo/redo history. **Return to branch editor** keeps Branch Editor horizontal.
+The note's layout overrides are stored in its hidden Arbor metadata, so they survive closing the tab, restarting Obsidian, renaming the note and syncing it to another device. They apply to every tab showing that note, independently of other notes and Output Profiles. Changing orientation preserves the Markdown body, an active editor draft and content undo/redo history. Returning from Tree Overview restores the note's own Branch Editor layout.
 
-| Vertical Overview shortcut | Root at top | Root at bottom |
+| Vertical shortcut (both views) | Root at top | Root at bottom |
 | --- | --- | --- |
 | Select parent | `ArrowUp` | `ArrowDown` |
 | Select child | `ArrowDown` | `ArrowUp` |
@@ -267,6 +280,8 @@ All of these are exposed as normal Obsidian commands. By default, they have no b
 | Rebuild tree from metadata | `rebuild-tree-from-metadata` | Arbor view | None |
 | Undo branch action | `undo-branch-action` | Arbor view | None |
 | Redo branch action | `redo-branch-action` | Arbor view | None |
+| Open branch templates | `branch-templates` | Arbor view | None |
+| Review branch transfers | `review-branch-transfers` | Global | None |
 
 </details>
 
@@ -278,7 +293,8 @@ Use the view menu to:
 
 - search blocks, zoom in/out, or reset zoom to `100%`
 - switch between Tree Overview and Branch Editor
-- save a horizontal, upward, or downward Tree Overview layout for this note
+- save a horizontal, upward, or downward layout for this note in the current view
+- select multiple blocks or open the branch template library
 - open `Output preview`
 - export a clean Markdown copy or the tree as PNG/PDF
 - open the source note in Markdown
@@ -295,22 +311,24 @@ For **Card color…**, **Branch color…**, or **Copy block link**, open a card'
 | Setting | Default | Meaning |
 | --- | --- | --- |
 | Theme | `Automatic` | Follow Obsidian, choose a built-in palette, or open Theme Studio for custom themes |
-| Layout direction | `Left to right` | Choose the root side in horizontal views or sibling order in vertical Tree Overview; directional navigation and controls mirror accordingly |
+| Layout direction | `Left to right` | Choose the root side in horizontal views or sibling order in either vertical view; directional navigation and controls mirror accordingly |
+| Branch editor layout | `Horizontal` | Default Branch Editor layout for notes without a saved override |
 | Tree overview layout | `Horizontal` | Default for notes without a saved layout; use the view menu to save a different layout for a specific note |
 | Default opening mode | `Branch editor` | Choose whether Arbor notes open in the branch editor or Tree Overview |
 | Split direction | `Vertical split` | Where Arbor opens relative to the current note; desktop only |
 | Card width | `300 px` | Base card width in the branching scene |
 | Card minimum height | `120 px` | Minimum card height before content expands it |
 | Active card height | `Limited height` | Branch editor: scroll long text inside a limited card, or choose Fit content to expand the active card and scroll the whole column |
-| Horizontal spacing | `20 px` | Gap between columns |
-| Vertical spacing | `12 px` | Gap between sibling cards |
+| Horizontal spacing | `20 px` | Gap between columns in horizontal Branch Editor or rows in vertical Branch Editor |
+| Vertical spacing | `12 px` | Gap between siblings in Branch Editor |
 | Default zoom | `100%` | Initial scene scale when Arbor opens |
 | Minimum zoom | `25%` | Lower zoom limit; cannot be below 25% or above the maximum |
 | Maximum zoom | `500%` | Upper zoom limit; cannot exceed 500% or fall below the minimum |
 | Preview snippet length | `220` chars | Maximum preview text for compact card snippets |
-| Current column visibility | `0%` | Brighten inactive cards in the active card's column in Branch Editor |
-| Other columns visibility | `0%` | Brighten inactive cards in the surrounding Branch Editor columns |
+| Current column visibility | `0%` | Brighten inactive cards in the active card's column or vertical row |
+| Other columns visibility | `0%` | Brighten inactive cards in surrounding columns or vertical rows |
 | Drag and drop | `On` | Enable drag reorder and reparent; desktop only |
+| Show all drop labels | `Off` | Show **Before** and **After** as well as **As child** on desktop |
 | Ctrl/Cmd + wheel zoom | `On` | Allow scene zoom with `Ctrl/Cmd + mouse wheel` |
 | Auto-open managed notes | `On` | Open Arbor-managed notes directly in Arbor view |
 | Show breadcrumb path | `On` | Show the active path strip at the top |
@@ -370,7 +388,7 @@ Beautiful blocks in the `> [!note]` style are still normal Markdown callouts. In
 - PNG/PDF exports are generated locally. The export renderer may fetch images, fonts and stylesheets referenced by the rendered view; external resource URLs can therefore contact their hosts. These requests are for rendering, not telemetry, and Arbor does not send note text to an Arbor service.
 - Remote images and embeds in notes use Obsidian's normal rendering behavior. The built-in demo includes an image hosted at `dummyimage.com`, which may be requested when displayed or exported.
 - Base64 decoding supports legacy Arbor metadata and image conversion during export; it is not used to execute encoded code.
-- Arbor stores plugin settings with Obsidian's plugin data system.
+- Arbor stores settings and branch templates with Obsidian's plugin data system. Recovery data for branch transfers stays in the local plugin folder.
 - Arbor stores branch structure inside the note itself as a readable Obsidian comment footer.
 - If you paste an image into a block, Arbor writes that image into your vault as a normal attachment.
 
@@ -397,7 +415,7 @@ The command creates a new Arbor-managed demo note in the current note folder, or
 - Undo and redo are Arbor view history, not native editor history.
 - Very large notes can still benefit from future virtualization work.
 - Mobile Tree Overview exports are capped at 4,096 px on a side and 8 MP before rendering, to avoid unsafe raster allocations.
-- Vertical layouts are available in Tree Overview only; Branch Editor remains horizontal.
+- The **Move to…** menu is the touch alternative to desktop card reordering by drag-and-drop.
 
 ## Feedback and feature requests
 
