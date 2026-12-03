@@ -1,8 +1,7 @@
-import { ButtonComponent, Modal, type App } from "obsidian";
+import { ButtonComponent, Menu, Modal, type App } from "obsidian";
 import type { BranchTemplate } from "../../model/branchTemplates";
-import { buildLinearOrder } from "../../model/tree";
 import type { BranchTemplateLibrary } from "../../templates/BranchTemplateLibrary";
-import { extractSnippet } from "../../utils";
+import { appendBranchTemplatePreview } from "../templates/branchTemplatePreview";
 import { ArborConfirmModal } from "./ArborConfirmModal";
 
 export type TemplateTargetId = "child" | "sibling" | "root";
@@ -33,25 +32,14 @@ function useTemplateViewport(container: HTMLElement, modal: HTMLElement): () => 
   };
 }
 
-function appendOutline(parent: HTMLElement, template: BranchTemplate): void {
-  const list = parent.createEl("ul", { cls: "arbor-template-outline", attr: { "aria-label": "Branch preview" } });
-  const depths = new Map<string, number>();
-  const ordered = buildLinearOrder({ version: 1, prefix: "", blocks: template.blocks });
-  for (const block of ordered.slice(0, 4)) {
-    const depth = block.parentId === null ? 0 : (depths.get(block.parentId) ?? 0) + 1;
-    depths.set(block.id, depth);
-    const item = list.createEl("li", { text: extractSnippet(block.content, 60) || "Empty card" });
-    item.style.setProperty("--arbor-template-indent", `${Math.min(depth, 4) * 0.75}em`);
-  }
-  if (ordered.length > 4) list.createEl("li", { text: `+${ordered.length - 4} more cards` });
-}
-
 export class BranchTemplatesModal extends Modal {
   private builtin = false;
   private selected: BranchTemplate | null = null;
   private pending = false;
   private active = false;
+  private actionsMenu: Menu | null = null;
   private stopViewport?: () => void;
+  private readonly stopPreviews: Array<() => void> = [];
   private status!: HTMLElement;
 
   constructor(app: App, private readonly options: TemplateManagerOptions) { super(app); }
@@ -59,22 +47,35 @@ export class BranchTemplatesModal extends Modal {
   onOpen(): void {
     this.active = true;
     this.stopViewport = useTemplateViewport(this.containerEl, this.modalEl);
+    this.modalEl.addClass("arbor-template-manager");
     this.render();
   }
 
-  onClose(): void { this.active = false; this.stopViewport?.(); this.contentEl.empty(); }
+  onClose(): void {
+    this.active = false;
+    this.actionsMenu?.hide();
+    this.stopViewport?.();
+    this.clearPreviews();
+    this.contentEl.empty();
+  }
+
+  private clearPreviews(): void {
+    for (const stop of this.stopPreviews.splice(0)) stop();
+  }
 
   private render(focus?: string): void {
     if (!this.active) return;
     const { contentEl: root } = this;
     const { library, targets } = this.options;
+    this.actionsMenu?.hide();
+    this.clearPreviews();
     root.empty();
-    root.createEl("h3", { text: this.selected ? "Insert template" : "Branch templates" });
+    root.createEl("h2", { cls: "arbor-template-title", text: this.selected ? "Insert template" : "Branch templates" });
     this.status = root.createEl("p", { cls: "arbor-template-status", attr: { role: "status", "aria-live": "polite" } });
     if (this.selected) {
       const current = this.selected;
       root.createEl("h4", { text: current.name });
-      appendOutline(root, current);
+      this.stopPreviews.push(appendBranchTemplatePreview(root, current));
       const locations = root.createEl("fieldset", { cls: "arbor-template-locations" });
       locations.createEl("legend", { text: "Insert location" });
       const choices = targets.map((entry, index) => {
@@ -97,7 +98,7 @@ export class BranchTemplatesModal extends Modal {
       return;
     }
 
-    const tabs = root.createDiv({ cls: "arbor-template-actions", attr: { "aria-label": "Template collections", role: "group" } });
+    const tabs = root.createDiv({ cls: "arbor-template-tabs", attr: { "aria-label": "Template collections", role: "group" } });
     for (const [builtin, label] of [[false, "My templates"], [true, "Built-in"]] as const) {
       const tab = new ButtonComponent(tabs).setButtonText(label).onClick(() => {
         if (!this.pending) { this.builtin = builtin; this.render(label); }
@@ -106,40 +107,63 @@ export class BranchTemplatesModal extends Modal {
       if (label === focus) tab.focus();
     }
     if (library.readOnly) root.createEl("p", { text: "This template library version is read-only." });
-    const list = root.createDiv({ cls: "arbor-template-grid" });
+    const list = root.createDiv({ cls: "arbor-template-list" });
     const templates = library.list().filter(template => Boolean(template.builtin) === this.builtin);
-    if (!templates.length) list.createEl("p", { text: "No custom templates yet. Save a branch from its card menu or duplicate a built-in." });
+    if (!templates.length) list.createEl("p", { cls: "arbor-template-empty", text: "Save a branch as a template from its card menu, or duplicate a built-in." });
     for (const template of templates) {
       const tile = list.createEl("section", { cls: "arbor-template-tile" });
-      tile.createEl("h4", { text: template.name });
-      appendOutline(tile, template);
-      const actions = tile.createDiv({ cls: "arbor-template-actions" });
-      new ButtonComponent(actions).setButtonText("Insert…").setDisabled(!targets.length).onClick(() => {
+      tile.createEl("h3", { text: template.name });
+      const actions = tile.createDiv({ cls: "arbor-template-row-actions" });
+      new ButtonComponent(actions).setButtonText("Insert…").setClass("arbor-template-insert").setDisabled(!targets.length).onClick(() => {
         if (!this.pending) { this.selected = template; this.render(); }
       });
-      const more = tile.createEl("details");
-      more.createEl("summary", { text: "Manage" });
-      const secondary = more.createDiv({ cls: "arbor-template-actions" });
-      new ButtonComponent(secondary).setButtonText("Duplicate").setDisabled(library.readOnly).onClick(() => {
-        void this.run(async () => { await library.duplicate(template.id); this.builtin = false; this.render("My templates"); });
-      });
-      const immutable = Boolean(template.builtin) || library.readOnly;
-      new ButtonComponent(secondary).setButtonText("Rename").setDisabled(immutable).onClick(() => {
-        if (this.pending) return;
+      if (!library.readOnly) {
+        const label = `Actions for ${template.name}`;
+        const more = new ButtonComponent(actions).setIcon("ellipsis").setClass("clickable-icon").setTooltip(label);
+        const button = more.buttonEl;
+        button.setAttribute("aria-label", label);
+        button.setAttribute("aria-haspopup", "menu");
+        button.setAttribute("aria-expanded", "false");
+        more.onClick(() => this.openActions(button, template));
+      }
+      this.stopPreviews.push(appendBranchTemplatePreview(tile, template));
+    }
+  }
+
+  private openActions(anchor: HTMLButtonElement, template: BranchTemplate): void {
+    const { library } = this.options;
+    if (this.pending || !this.active || library.readOnly) return;
+    this.actionsMenu?.hide();
+    const menu = new Menu();
+    menu.addItem(item => item.setTitle("Duplicate").setIcon("copy").onClick(() => {
+      void this.run(async () => { await library.duplicate(template.id); this.builtin = false; this.render("My templates"); });
+    }));
+    if (!template.builtin) {
+      menu.addItem(item => item.setTitle("Rename").setIcon("pencil").onClick(() => {
+        if (this.pending || !this.active) return;
         new TemplateNameModal(this.app, "Rename template", template.name, async name => {
           await library.rename(template.id, name);
           this.render("My templates");
         }).open();
-      });
-      const remove = new ButtonComponent(secondary).setButtonText("Delete…").setDisabled(immutable).onClick(() => {
+      }));
+      menu.addSeparator();
+      menu.addItem(item => item.setTitle("Delete…").setIcon("trash-2").setWarning(true).onClick(() => {
         void this.run(async () => {
           if (!await new ArborConfirmModal(this.app, "Delete template?", `Remove “${template.name}” from the library? Notes already using it are unchanged.`, "Delete template").waitForChoice()) return;
           await library.remove(template.id);
           this.render("My templates");
         });
-      });
-      remove.buttonEl.setAttribute("aria-label", `Delete ${template.name}`);
+      }));
     }
+    this.actionsMenu = menu;
+    anchor.setAttribute("aria-expanded", "true");
+    menu.onHide(() => {
+      if (this.actionsMenu === menu) this.actionsMenu = null;
+      anchor.setAttribute("aria-expanded", "false");
+      if (this.active && anchor.isConnected) anchor.focus({ preventScroll: true });
+    });
+    const rect = anchor.getBoundingClientRect();
+    menu.showAtPosition({ x: rect.right, y: rect.bottom + 6, left: true }, anchor.ownerDocument);
   }
 
   private async run(action: () => Promise<void>): Promise<void> {
@@ -160,6 +184,7 @@ export class TemplateNameModal extends Modal {
   private confirming = false;
   private active = false;
   private stopViewport?: () => void;
+  private stopPreview?: () => void;
 
   constructor(app: App, private readonly heading: string, private readonly initialName: string,
     private readonly save: (name: string, includeText: boolean) => Promise<void>,
@@ -187,8 +212,9 @@ export class TemplateNameModal extends Modal {
       const preview = root.createDiv();
       const update = () => {
         this.includeText = checkbox.checked;
+        this.stopPreview?.();
         preview.empty();
-        appendOutline(preview, capturePreview(this.includeText));
+        this.stopPreview = appendBranchTemplatePreview(preview, capturePreview(this.includeText));
       };
       checkbox.addEventListener("change", update);
       update();
@@ -230,5 +256,10 @@ export class TemplateNameModal extends Modal {
       .then(discard => { this.confirming = false; if (discard && this.active) { this.discard = true; this.close(); } });
   }
 
-  onClose(): void { this.active = false; this.stopViewport?.(); this.contentEl.empty(); }
+  onClose(): void {
+    this.active = false;
+    this.stopViewport?.();
+    this.stopPreview?.();
+    this.contentEl.empty();
+  }
 }

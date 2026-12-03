@@ -24,8 +24,32 @@ beforeAll(async () => {
           constructor(root) { this.buttonEl = root.createEl('button'); }
           setButtonText(text) { this.buttonEl.textContent = text; return this; }
           setDisabled(value) { this.buttonEl.disabled = value; return this; }
+          setIcon() { return this; } setTooltip() { return this; }
+          setClass(name) { this.buttonEl.classList.add(name); return this; }
           setCta() { return this; } setWarning() { return this; }
           onClick(action) { this.buttonEl.addEventListener('click', action); return this; }
+        }
+        export class Menu {
+          items = [];
+          addItem(configure) {
+            const item = {
+              setTitle(title) { this.title = title; return this; },
+              setIcon() { return this; }, setWarning() { return this; },
+              onClick(action) { this.action = action; return this; }
+            };
+            configure(item);
+            this.items.push(item);
+            return this;
+          }
+          addSeparator() { return this; }
+          onHide(action) { this.hidden = action; }
+          hide() { this.el?.remove(); this.hidden?.(); }
+          showAtPosition(_position, doc) {
+            this.el = doc.body.createDiv({ cls: 'menu' });
+            for (const item of this.items) this.el.createEl('button', { text: item.title }).addEventListener('click', () => {
+              this.hide(); item.action();
+            });
+          }
         }
       ` }));
     } }]
@@ -35,20 +59,35 @@ beforeAll(async () => {
 
 async function harness() {
   const win = new DomWindow();
+  function createSvg(this: HTMLElement | SVGElement, tag: string, options: { cls?: string; attr?: Record<string, string> } = {}) {
+    const el = this.ownerDocument.createElementNS("http://www.w3.org/2000/svg", tag);
+    if (options.cls) el.setAttribute("class", options.cls);
+    for (const [key, value] of Object.entries(options.attr ?? {})) el.setAttribute(key, value);
+    this.append(el);
+    return el;
+  }
   Object.assign(win.HTMLElement.prototype, {
     createEl(this: HTMLElement, tag: string, options: { text?: string; cls?: string; attr?: Record<string, string> } = {}) {
       const el = this.ownerDocument.createElement(tag);
       if (options.text) el.textContent = options.text;
       if (options.cls) el.className = options.cls;
       for (const [key, value] of Object.entries(options.attr ?? {})) el.setAttribute(key, value);
+      if (options.cls === "arbor-template-preview-viewport") {
+        Object.defineProperties(el, { clientWidth: { value: 440 }, clientHeight: { value: 112 } });
+      }
       this.append(el);
       return el;
+    },
+    createSvg,
+    setCssProps(this: HTMLElement, props: Record<string, string>) {
+      for (const [key, value] of Object.entries(props)) this.style.setProperty(key, value);
     },
     createDiv(this: HTMLElement, options: object) { return this.createEl("div", options); },
     createSpan(this: HTMLElement, options: object) { return this.createEl("span", options); },
     addClass(this: HTMLElement, cls: string) { this.classList.add(cls); },
     empty(this: HTMLElement) { this.replaceChildren(); }
   });
+  Object.assign(win.SVGElement.prototype, { createSvg });
   const root = win.document.body;
   const app = { root } as unknown as App;
   let failed = false;
@@ -64,7 +103,12 @@ async function harness() {
   });
   modal.open();
   return {
-    root, library, insert, modal, fail: () => { failed = true; },
+    root, win, library, insert, modal, fail: () => { failed = true; },
+    actions(name = "Test outline") {
+      const button = root.querySelector<HTMLButtonElement>(`button[aria-label="Actions for ${name}"]`);
+      expect(button?.getAttribute("aria-haspopup")).toBe("menu");
+      button!.click();
+    },
     click(text: string) {
       const el = Array.from(root.querySelectorAll("button")).find(btn => btn.textContent === text);
       if (!el) throw Error("Missing " + text);
@@ -80,6 +124,7 @@ async function harness() {
 
 it("keeps a rename draft out of the library and note until the user saves", async () => {
   const qa = await harness();
+  qa.actions();
   qa.click("Rename");
   qa.name("Uncommitted");
   qa.click("Cancel");
@@ -92,6 +137,7 @@ it("keeps a rename draft out of the library and note until the user saves", asyn
 
 it("keeps the typed draft visible when saving fails", async () => {
   const qa = await harness();
+  qa.actions();
   qa.click("Rename");
   qa.name("Keep this");
   qa.fail();
@@ -112,14 +158,57 @@ it("previews the exact insertion target and missing files before changing the no
   expect(qa.insert).toHaveBeenCalledWith("test", "child");
 });
 
+it("keeps preview zoom bounded, independent and read-only", async () => {
+  const qa = await harness();
+  qa.click("Built-in");
+  const viewport = qa.root.querySelector<HTMLElement>('[aria-label="Branch preview for Thesis outline"]');
+  expect(viewport).not.toBeNull();
+  expect(viewport?.textContent).toContain("Thesis");
+  expect(viewport?.textContent).toContain("Conclusion");
+  const out = qa.root.querySelector<HTMLButtonElement>('[aria-label="Zoom out"]')!;
+  const zoomIn = qa.root.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!;
+  for (let i = 0; i < 10; ++i) zoomIn.click();
+  expect(zoomIn.disabled).toBe(true);
+  expect(qa.root.textContent).toContain("200%");
+  for (let i = 0; i < 10; ++i) out.click();
+  expect(out.disabled).toBe(true);
+  expect(qa.root.textContent).toContain("50%");
+  qa.click("Insert…");
+  expect(qa.root.textContent).toContain("100%");
+  expect(qa.insert).not.toHaveBeenCalled();
+});
+
+it("renders more cards as the preview scrolls instead of truncating the branch", async () => {
+  const qa = await harness();
+  const blocks = Array.from({ length: 64 }, (_, i) => ({
+    id: `step-${i}`, parentId: i ? `step-${i - 1}` : null, order: 0, content: `Step ${i}`, after: ""
+  }));
+  await qa.library.save({ id: "deep", name: "Deep branch", version: 1, blocks });
+  qa.click("Built-in");
+  qa.click("My templates");
+  const viewport = qa.root.querySelector<HTMLElement>('[aria-label="Branch preview for Deep branch"]')!;
+  expect(viewport).toBeTruthy();
+  expect(viewport.textContent).toContain("Step 0");
+  expect(viewport.textContent).not.toContain("Step 63");
+  const extent = viewport.firstElementChild as HTMLElement;
+  viewport.scrollLeft = parseFloat(extent.style.getPropertyValue("--arbor-template-width")) - viewport.clientWidth;
+  viewport.dispatchEvent(new qa.win.Event("scroll"));
+  await vi.waitFor(() => expect(viewport.textContent).toContain("Step 63"));
+  expect(viewport.textContent).not.toContain("Step 0");
+});
+
 it("can cancel deletion, and duplicates built-ins without editing them", async () => {
   const qa = await harness();
+  expect(qa.root.querySelector("details")).toBeNull();
+  expect(qa.root.textContent).not.toContain("Duplicate");
+  qa.actions();
   qa.click("Delete…");
   qa.click("Cancel");
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(qa.library.list().some(t => t.id === "test")).toBe(true);
   qa.click("Built-in");
-  expect(qa.root.querySelector<HTMLButtonElement>('button[aria-label="Delete Thesis outline"]')?.disabled).toBe(true);
+  qa.actions("Thesis outline");
+  expect(qa.root.querySelector(".menu")?.textContent).toBe("Duplicate");
   qa.click("Duplicate");
   await vi.waitFor(() => expect(qa.library.list().some(t => !t.builtin && t.name === "Thesis outline copy")).toBe(true));
 });
