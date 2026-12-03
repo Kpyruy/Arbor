@@ -2315,15 +2315,16 @@
   transform-origin: top left;
   transform: translate3d(var(--arbor-layer-from-x), var(--arbor-layer-from-y), 0);
   opacity: var(--arbor-drag-hover-opacity, 1);
-  transition: transform var(--arbor-layer-duration) cubic-bezier(.2, .7, .25, 1), opacity 95ms ease-out;
 }
 
+/* Mount each layer at its card's position before allowing it to transition. */
 .arbor-drag-preview.is-gathering .arbor-drag-stack-layer {
   --arbor-hover-scale: var(--arbor-drag-hover-scale, 1);
   transform: translate3d(calc(var(--arbor-drag-preview-x) + var(--arbor-layer-offset-x) * var(--arbor-hover-scale)),
     calc(var(--arbor-drag-preview-y) + var(--arbor-layer-offset-y) * var(--arbor-hover-scale)), 0)
     scale(calc(var(--arbor-layer-scale-x) * var(--arbor-hover-scale)),
       calc(var(--arbor-layer-scale-y) * var(--arbor-hover-scale)));
+  transition: transform var(--arbor-layer-duration) cubic-bezier(.2, .7, .25, 1), opacity 95ms ease-out;
 }
 
 .arbor-view .arbor-drag-preview .arbor-drag-stack-layer > .arbor-drag-preview-front {
@@ -2343,7 +2344,7 @@
 .arbor-view :is(.arbor-card, .arbor-overview-card).is-drop-receiving { transition: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .arbor-drag-preview-head, .arbor-drag-stack-layer { transition: none; }
+  .arbor-drag-preview-head, .arbor-drag-preview.is-gathering .arbor-drag-stack-layer { transition: none; }
 }
 
 .arbor-drag-preview .arbor-card-content {
