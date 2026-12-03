@@ -140,8 +140,9 @@ Raw binary payloads, HTML-only content, and full Arbor documents are not importe
 ### Work with branches
 
 - Use **Select blocks** from the view menu (or Ctrl/Cmd-click cards on desktop) to move, duplicate, or delete several branches together, or change their inclusion in a custom Output Profile.
-- Use **Transfer branch to a new note…** from a card's menu to **Copy** or **Move** the branch into an Arbor note or plain Markdown. Markdown offers **Flat** and **Nested outline**. A move leaves a link card in the source; updates to links in other notes require your confirmation.
+- Use **Transfer branch to a new note…** from a card's menu to **Copy** or **Move** the branch into an Arbor note or plain Markdown. Pick a destination with the folder search (or choose **Vault root**) and review the destination before confirming. Markdown offers **Flat** and **Nested outline**. A move leaves a link card in the source; updates to links in other notes require your confirmation.
 - Use **Save branch as template…** on a card, then **Insert from template…** to preview and reuse it. **Branch templates…** in the view menu opens the library.
+- Scroll, swipe, or drag inside a branch preview to explore the tree. Use **− / +** to zoom the preview without changing your editor zoom.
 - Search results, breadcrumb clicks and links to cards record jumps within the note; ordinary arrow navigation does not. Use `Alt + ←` / `Alt + →` on desktop or the history buttons on mobile when a jump is available.
 
 ## Mobile controls
