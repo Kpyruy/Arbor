@@ -3107,6 +3107,50 @@
 .arbor-touch-dock.is-editing .arbor-touch-action { min-width: 104px; }
 .arbor-view.has-touch-controls .arbor-body { min-height: 0; }
 
+.arbor-view.has-touch-controls.is-short-touch-editing .arbor-frame { padding-top: 0; }
+.arbor-view.has-touch-controls.is-short-touch-editing :is(
+  .arbor-navigation-history, .arbor-breadcrumbs, .arbor-breadcrumb-exit-layer,
+  .arbor-mode-controls, .arbor-markdown-button, .arbor-theme-button,
+  .arbor-zoom-indicator, .arbor-view-menu-button, .arbor-view-focus-controls
+) { display: none; }
+.arbor-view.has-touch-controls.is-short-touch-editing:not(.is-compact) .arbor-frame { flex-direction: row; }
+.arbor-view.has-touch-controls.is-short-touch-editing:not(.is-compact) .arbor-body { min-width: 0; }
+.arbor-view.has-touch-controls.is-short-touch-editing:not(.is-compact) .arbor-touch-dock {
+  padding-block: 0;
+  border-top: 0;
+}
+
+/* Keep the focused textarea mounted, but fit it to the pane instead of the card's camera. */
+.arbor-view.has-touch-controls.is-short-touch-editing .arbor-body {
+  contain: layout;
+  visibility: hidden;
+}
+.arbor-view.has-touch-controls.is-short-touch-editing .arbor-body :is(
+  .arbor-overview-surface:not(.is-staging), .arbor-card-list, .arbor-card.is-editing
+) {
+  transform: none;
+  filter: none;
+  will-change: auto;
+  animation: none;
+  transition: none;
+  opacity: 1;
+}
+.arbor-view.has-touch-controls.is-short-touch-editing .arbor-body :is(
+  .arbor-card.is-editing, .arbor-overview-surface:not(.is-staging) > .arbor-overview-card.is-editing
+) > textarea.arbor-editor {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+  font-size: 16px;
+  line-height: 1.25;
+  visibility: visible;
+  background: var(--background-secondary);
+}
+
 .arbor-view.is-compact .arbor-columns-viewport {
   overflow-x: auto;
   overflow-y: auto;
@@ -3139,7 +3183,13 @@
 .arbor-view.is-compact .arbor-card-content img { max-width: 100%; height: auto; }
 .arbor-view.is-compact .arbor-card-content pre,
 .arbor-view.is-compact .arbor-card-content table { max-width: 100%; overflow-x: auto; }
-.arbor-view.has-touch-controls .arbor-editor { font-size: 16px; min-height: 80px; touch-action: pan-y; }
+.arbor-view.has-touch-controls textarea.arbor-editor {
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 16px;
+  min-height: 80px;
+  touch-action: pan-y;
+}
 .arbor-view.is-compact .arbor-card.is-editing .arbor-editor { max-height: none; }
 .arbor-view.is-compact .arbor-columns-viewport.is-touch-pinching { overscroll-behavior: contain; }
 .arbor-view:is(.has-touch-controls, .is-content-height):not(.is-compact, .is-vertical-branch) .arbor-columns {

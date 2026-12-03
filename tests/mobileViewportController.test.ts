@@ -7,6 +7,61 @@ beforeAll(loadIngestionView);
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("mobile pane geometry", () => {
+  it.each(["editor", "overview"] as const)("keeps %s editing active when the visible pane becomes short", async mode => {
+    const f = await ingestionHarness(mode);
+    const shell = (f.view as unknown as { shell: ViewShell }).shell;
+    Object.defineProperty(f.root, "clientWidth", { value: 412 });
+    vi.spyOn(f.root, "getBoundingClientRect").mockReturnValue(new f.win.DOMRect(0, 60, 412, 700));
+    const viewport = { width: 412, height: 190, offsetTop: 0, offsetLeft: 0 };
+    Object.defineProperty(f.win, "visualViewport", { configurable: true, value: viewport });
+    try {
+      shell.handleMobileResize();
+      expect(f.root.classList.contains("is-short-touch-editing")).toBe(false);
+      f.view.editor.beginEditingBlock("first", mode === "overview" ? "overview" : "card");
+      await f.render();
+      shell.syncTouchDock();
+      shell.handleMobileResize();
+      expect(f.root.classList.contains("is-short-touch-editing")).toBe(true);
+      const textarea = f.card().querySelector("textarea")!;
+      textarea.focus();
+      textarea.value = "Draft across viewport changes";
+      textarea.dispatchEvent(new f.win.Event("input", { bubbles: true }));
+      viewport.height = 600;
+      shell.handleMobileResize();
+      expect(f.root.classList.contains("is-short-touch-editing")).toBe(false);
+      expect(f.win.document.activeElement).toBe(textarea);
+      expect(f.view.editor.getSession()?.value).toBe("Draft across viewport changes");
+
+      viewport.height = 190;
+      shell.handleMobileResize();
+      expect(f.root.classList.contains("is-short-touch-editing")).toBe(true);
+      f.root.querySelector<HTMLButtonElement>('.arbor-touch-dock button[aria-label="Cancel"]')!.click();
+      shell.handleMobileResize();
+      expect(f.root.classList.contains("is-short-touch-editing")).toBe(false);
+      expect(f.view.editor.getSession()).toBeNull();
+      expect(f.writes).toEqual([]);
+    } finally { f.view.teardownShell(); }
+  });
+
+  it("keeps the dock above Obsidian's centered floating navbar", async () => {
+    const f = await ingestionHarness();
+    Object.defineProperty(f.root, "clientWidth", { value: 412 });
+    vi.spyOn(f.root, "getBoundingClientRect").mockReturnValue(new f.win.DOMRect(0, 100, 412, 800));
+    Object.defineProperty(f.win, "visualViewport", { configurable: true, value: {
+      width: 412, height: 900, offsetTop: 0, offsetLeft: 0
+    } });
+    const bar = f.win.document.body.createDiv({ cls: "mobile-navbar" });
+    vi.spyOn(bar, "getBoundingClientRect").mockReturnValue(new f.win.DOMRect(48, 840, 316, 52));
+    const shell = (f.view as unknown as { shell: ViewShell }).shell;
+    try {
+      shell.handleMobileResize();
+      expect(f.root.style.getPropertyValue("--arbor-mobile-height")).toBe("740px");
+      bar.setCssStyles({ opacity: "0" });
+      shell.handleMobileResize();
+      expect(f.root.style.getPropertyValue("--arbor-mobile-height")).toBe("800px");
+    } finally { f.view.teardownShell(); }
+  });
+
   it("never forces a 120px frame into a keyboard-compressed 20px pane", async () => {
     const f = await ingestionHarness();
     Object.defineProperty(f.root, "clientWidth", { value: 375 });

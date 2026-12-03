@@ -251,6 +251,7 @@ export class ViewShell {
       controlsHost?.appendChild(modeControlsEl);
     }
     if (this.port.read.getMode() === "output" || !this.usesTouchControls()) {
+      this.contentEl.removeClass("is-touch-editing", "is-short-touch-editing");
       this.touchDockEl?.remove();
       this.touchDockEl = null;
       return;
@@ -447,8 +448,13 @@ export class ViewShell {
       this.port.onCompactChange(compact);
     }
     if (!this.usesTouchControls()) return;
-    const height = `${mobileViewportHeight(this.contentEl)}px`;
-    if (this.contentEl.style.getPropertyValue("--arbor-mobile-height") === height && this.mobileWidth === this.contentEl.clientWidth) return;
+    const availableHeight = mobileViewportHeight(this.contentEl);
+    const height = `${availableHeight}px`;
+    // At this height the regular toolbar, breadcrumbs and dock leave less than a textarea's minimum height.
+    const shortEditing = this.port.read.getMode() !== "output" && Boolean(this.port.getSession()) && availableHeight < 240;
+    if (this.contentEl.style.getPropertyValue("--arbor-mobile-height") === height && this.mobileWidth === this.contentEl.clientWidth
+      && shortEditing === this.contentEl.classList.contains("is-short-touch-editing")) return;
+    this.contentEl.classList.toggle("is-short-touch-editing", shortEditing);
     this.mobileWidth = this.contentEl.clientWidth;
     this.contentEl.setCssProps({ "--arbor-mobile-height": height });
     this.port.resizeEditors();
@@ -469,6 +475,7 @@ export class ViewShell {
     this.work.reset();
     this.disposeBranchViewport?.();
     this.disposeBranchViewport = null;
+    this.contentEl.removeClass("is-touch-editing", "is-short-touch-editing");
     this.contentEl.empty();
     this.touchDockEl = null;
     this.bannerEl = null;

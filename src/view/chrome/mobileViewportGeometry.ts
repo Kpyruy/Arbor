@@ -24,8 +24,11 @@ export function mobileViewportHeight(root: HTMLElement): number {
   for (const bar of Array.from(root.ownerDocument.querySelectorAll<HTMLElement>(".mobile-navbar, .mobile-toolbar"))) {
     const bounds = bar.getBoundingClientRect();
     const style = owner.getComputedStyle(bar);
-    // A floating/other-pane toolbar is not a full-width pane obstruction.
-    if (bar.isConnected && bounds.height > 0 && bounds.left <= visible.left + 1 && bounds.right >= visible.right - 1
+    // The global navbar can intercept dock taps even when centered and narrower than the pane.
+    const coversDock = bar.matches(".mobile-navbar")
+      ? bounds.left < visible.right && bounds.right > visible.left
+      : bounds.left <= visible.left + 1 && bounds.right >= visible.right - 1;
+    if (bar.isConnected && bounds.width > 0 && bounds.height > 0 && coversDock
       && bounds.top >= visible.top && bounds.top < bottom && style.display !== "none"
       && style.visibility !== "hidden" && Number(style.opacity || 1) > 0) bottom = bounds.top;
   }
