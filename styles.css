@@ -2413,6 +2413,9 @@
   min-height: 0;
 }
 
+/* Desktop mode controls float across the body above the panel. */
+.arbor-view:not(.has-touch-controls) .arbor-preview-pane { padding-block-start: 52px; }
+
 .arbor-view.is-rtl .arbor-preview-pane {
   border-left: 0;
   border-right: 1px solid color-mix(in srgb, var(--background-modifier-border) 68%, transparent);
